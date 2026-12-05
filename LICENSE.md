@@ -1,7 +1,3 @@
-# License
-
-## Item Kit
-
 MIT License
 
 Copyright (c) 2026 Daniel Wood
