@@ -1,0 +1,178 @@
+# Item Kit: critical knowledge
+
+Condensed reference for working on `addons/item_kit/` (GDScript, Godot 4). The README is the user guide; this file is
+what you need to change the addon without breaking it.
+
+## What it is
+
+Items defined as `.tres` resources that a first-person player picks up, carries, **throws** and **places**, in one or
+more physics spaces, and through portals when Impossible Portals (IP, `addons/impossible_portals`, gothrough-godot) is
+installed. The core never depends on IP. Core is tested on Godot 4.7.2 and 4.8-beta3; the IP bridge needs 4.8+. Jolt
+Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `item_kit_settings.gd` | `ItemKitSettings`: every setting with a default; `value(key)`, `action(verb)`, `ensure_input_actions()` |
+| `plugin.gd/.cfg` | Editor plugin; only shows the settings. Nothing needs it at run time |
+| `data/` | `ItemDefinition`, `ItemCategory`, `ItemTrait` (base), `ItemGenerator` (abstract base), `ItemCatalog` (static), `ItemMarker`, `ItemVisualsDefault` |
+| `geometry/` | `ItemGeometry` (shapes, corners, markers from a model), `placement_math.gd` (no class_name; preload it), `ItemCarryMath` |
+| `runtime/` | `ItemKit` (manager node), `ItemInstance`, `ItemSpace`, `ItemPassage`, `ItemRay` |
+| `interaction/` | `ItemCarrier` (the player's hands node) |
+| `bridges/impossible_portals/` | `ItemPortalsBridge`, `ItemPortalPassage` |
+| `demo/` | `demo.tscn` (main scene of this repo), three items |
+| `tests/` | `*_check.gd`, run by `tools/item_kit_check.sh` in an empty temp project |
+
+## Data
+
+- **`ItemDefinition`** (Resource): `display_name`, `category`, `scene` *or* `generator`, `attach` (FLOOR/WALL/CEILING),
+  `mass`, `room_only`, `unique_per_vehicle`, `spawnable`, `traits: Array[ItemTrait]`, `also_on_walls`, `id_override`.
+  `id` = `id_override` or the file name. Model rules: origin = middle of the face that goes against a surface (FLOOR:
+  base, -Y down; WALL: back, +Z out; CEILING: top, +Y up); collision = `CollisionShape3D`s under any body (none → box
+  around meshes). Cached geometry: `collision_shapes()`, `query_shapes()` (shrunk 2 cm for overlap tests),
+  `corners()`, `radius()`, `marker(kind)` / `has_marker(kind)`. Per-copy values: `roll_values(seed)`,
+  `default_values()`, `variant(values)` (cached copy sharing the base id), `describe()`. `get_trait(Script)`,
+  `has_trait()`. `build_visual(look)` delegates to the builder script. Call `reset_cache()` after editing a model live.
+- **`ItemCatalog`** (static): scans `item_kit/catalog/roots` recursively (`.tres`/`.res`, `.remap` stripped for
+  exports). Duplicate id → warning, first path alphabetically wins; no scene and no generator → skipped.
+  `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)` / `unregister(id)` (code-made defs need
+  `id_override`), `reload()`, `clear()`.
+- **`ItemTrait`**: `add_values(values, rng)` (rng null = defaults), `value_fields()`, `describe(values)`, static
+  `roll(rng, default, bounds)`. Projects subclass it; the addon ships only the base.
+- **`ItemGenerator`** (`@abstract`): `build(def, values) -> Node3D`; `build_scene()` packs it; `rng_for(values)` is
+  deterministic per seed + resource + script path; `add_mesh()` / `add_shape()` helpers.
+- **`ItemMarker`** (Marker3D, `@tool`): `kind` or override `marker_kind()` / `marker_data()`; read back with
+  `def.marker(kind)` → data + `xform`.
+- **Visual builder:** `item_kit/visuals/builder_script` names a script with `static func build(def, look) -> Node3D`;
+  empty = `ItemVisualsDefault` (model as authored, bodies replaced by plain `Node3D`s via `replace_by`, shapes
+  removed; looks `NORMAL`, `HELD` (no shadow), `GHOST`, `GHOST_BAD` (unshaded translucent override)). `look` is a
+  `Variant`: the kit passes StringNames, a host may pass its own enum ints.
+
+## Runtime model
+
+- **`ItemInstance`** (RefCounted): `definition`, `state` (`LOOSE` RigidBody3D, `FIXED` StaticBody3D, `HELD` visual
+  under a hand, `ATTACHED` member of another group, `MOUNTED` host-defined), `space`, `body`, `visual`, `carrier`
+  (hand), `data` (host state kept across rebuilds), groups: `parent`, `rel`, `children`. **Nodes are rebuilt on every
+  state change: keep the ItemInstance, never the nodes.**
+- **Groups:** an item placed on a FIXED item attaches to it. The root owns one body (every member's shapes, each shape
+  tagged with meta `item` = its member; total mass) and one visual. Picking up a member detaches it (with what's on it)
+  and rebuilds the base; picking up the root carries all; dropping/throwing a group makes one rigid body.
+- **`ItemKit`** (Node3D, group `item_kit`; one per tree). `ItemKit.of(node)` finds it or creates one under the current
+  scene **deferred** (spawned bodies wait in it until it enters the tree; queries return nothing until then). Its
+  `root_space` is the scene's World3D with bodies as the kit's children (put the kit at the origin, unrotated).
+  - Verbs: `spawn(kind, t, space=null, fixed=false)`, `spawn_held(kind, hand)`, `pick_up(item, hand)`,
+    `drop(item, t, velocity, space, spin)`, `throw(...)` (= drop + `item_thrown`), `place(item, spot)` (attaches if
+    `spot.parent`), `attach`, `detach`, `remove`, `move_to_space(item, space, t, velocity, spin)`.
+  - Placement: `spot_for(item, hit, forward, up_hint, turn, grid, grid_origin)` → `{transform, normal, space,
+    through, parent, valid, reason}`. Reasons in order: wrong surface; on a LOOSE item; overlap (`fits()`: query shapes
+    vs `static_mask | item_layer`, excluding `body_rids()` and any hit whose meta names this group); then project rules
+    (`add_rule(func(ctx) -> String)`, ctx `{item, spot, space, hit}`, first non-empty wins).
+    `show_ghost(item, t, valid, space)` / `hide_ghost()` / `ghost()`.
+  - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
+    the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
+  - Group building blocks (public, used by hosts that subclass): static `members(root)` →
+    `[[item, rel_to_root], ...]`, `root_of`, `chain_of`, `group_bounds`, `new_group_rigid_body`, `add_group_shapes`,
+    `build_group_visual(root, look)`, `held_visual(root, look, aims_ahead)` (shrinks groups over `HELD_MAX_SIZE`
+    0.8 m, pushes wide ones out past `HELD_CLEAR_RADIUS` 0.27 m); `group_info(root)` (cached `{center, radius}`) /
+    `forget_group(root)`.
+  - Query hooks: `add_rid_provider(func(body) -> Array[RID])`, `add_space_state_provider(func(body) ->
+    PhysicsDirectSpaceState3D)`; `body_rids(body)` (provider or `[body.get_rid()]`; **build per query, never cache**),
+    `body_space_state(body)` (provider or the world's).
+  - Signals: `item_spawned`, `item_picked_up(item, hand)`, `item_dropped`, `item_thrown(item, velocity)`,
+    `item_placed`, `loose_body_built(item, body)`, `item_changed_space(item, from, to)`, `item_removed`.
+  - Internals are `_kit_`-prefixed (`_kit_build`, `_kit_clear`, `_kit_rebuild`, `_kit_root_transform`) and the
+    placement maths const is `_PlacementMath`, so subclasses can keep their own private names. `_process` moves only
+    visuals the kit itself parked apart from their bodies (meta `item_kit_follow`).
+- **`ItemSpace`** (RefCounted): only needed for a level part simulated in its **own World3D** (SubViewport with
+  `own_world_3d`; note its `world_3d` property stays null, compare `get_world_3d()` of nodes instead). Fields
+  `id`, `body_parent` (in that world; its coordinates are the space's), `visual_parent` (in the drawn scene),
+  `static_mask`, `item_layer`, `interact_mask`. Overridable: `cast(from, to, exclude, mask)` (a space whose rays also
+  see things kept elsewhere), `frame()`, `frame_point_velocity()`. `space_state()` returns null outside the tree.
+- **`ItemPassage`** (the one portal/opening interface): `crossing(space, from, to, max_t, entered)` →
+  `{t, space, through}` (0 < t ≤ max_t; `through` maps this side's coordinates to the far side's; **ignore the opening
+  in `entered`**, the crossing that brought the ray here, so float error can't re-cross it); `extra_hit(kit, space,
+  from, to, own)` → a hit nearer than `own` along this stretch, with `hop_distance` and, if in another space, `space`
+  and `through_from_hop`; `step(kit, delta)` per physics tick (hand loose items across separate worlds with
+  `move_to_space`). Register with `kit.add_passage()`.
+- **`ItemRay`** (static): `cast(kit, space, from, to, exclude, mask)`, `trace(...)` → `{hit, space, through, end}`,
+  `trace_through(passages, ...)` (no kit). Per hop: cast in the space; the nearest passage crossing counts only if
+  before the hit minus `HIT_SLACK` (2 cm: a surface just past an opening still blocks); the far side is cast from the
+  exact crossing point; extra hits are gathered on every stretch; the nearest hit along the whole ray wins;
+  `MAX_HOPS` 4. Hits carry `space`, `through`, `distance`.
+- **`ItemCarrier`** (Node, child of a CharacterBody3D or RigidBody3D): set `eye`. `_ready` adds missing input actions
+  and finds the kit; makes `hand` under `eye` at `ItemCarryMath.HAND_POSITION`. Verbs: `gaze(distance)`,
+  `pick_up_aimed()`, `take(item)`, `release(extra_speed, thrown)`, `drop_spot()` (hold point, kept clear of the
+  body, pulled in front of obstacles, mapped across passages, velocity = carrier + swing throw), `set_placing()`,
+  `placement_spot()`, `place_held()`, `charged_speed()`. Input: interact (E) pick/drop; primary (LMB) click = drop,
+  hold > `throw_hold_time` then release = charged throw; place_mode (F); place_rotate (R, quarter turn);
+  place_further/closer (wheel); place_grid (G); place_cancel (RMB). Override for hosts: `carrier_space()`,
+  `eye_transform()` (in carrier_space coordinates), `exclude()` (default `kit.body_rids(body)`),
+  `carrier_velocity()`, `can_use_hands()`. A host with its own controls overrides `_ready`, `_unhandled_input`,
+  `_physics_process` to no-ops and sets `kit` itself.
+- **Pure maths:** `ItemCarryMath` (hold distance/point, `clear_of_body`, `swing_velocity`, `throw_velocity`, `is_tap`;
+  constants are defaulted parameters); `placement_math.gd` (`surface_ok`, `surface_name`, `placement_basis`,
+  `grid_forward`, `snap_position` (footprint centred in whole squares), `snap_position_turned`, `wall_basis`).
+
+## Settings (`item_kit/...`, all defaulted; read with `ItemKitSettings.value()`)
+
+`catalog/roots` `["res://items"]` · `visuals/builder_script` `""` · `physics/static_mask` 1 · `physics/item_layer` 4 ·
+`physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
+place_further, place_closer, place_grid, place_cancel}` = action **names** (`item_kit_*`). Missing actions are added
+to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
+`DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
+
+## Impossible Portals bridge
+
+- `ItemPortalsBridge.attach(kit)` runs from `ItemKit._ready` when `available()`: setting on and both `Traveler` and
+  `Portal` found **in the global class list under `impossible_portals`**. **Never name `Portal`, `PortalRegistry` or
+  `Traveler` as types** (the addon must parse without IP): use the `portals` group, the body's child Traveler
+  (`traveler_of(body)`, by script), `call`/`get`, and guard newer members with `has_method`/`has_signal`.
+- Loose bodies get a `Traveler` (meta `item_kit_traveler`, graphics = item visual) via `loose_body_built`, only in
+  spaces whose visuals sit on bodies.
+- Rays: `ItemPortalPassage.opening_t()` = `Portal.intersect_segment(from, to, true)` (exact drawn opening) when
+  present, else the replicated `segment_crossing()` (front z>0→≤0; back only if two-sided and not a mirror; within
+  |x| ≤ w/2, 0 ≤ y ≤ h). Skips inactive portals, impassable mirrors and the portal just exited
+  (`entered.exit`). `through_map()` builds an affine map (a reflection for mirrors) from `transform_through()`.
+- `body_rids` ← `Traveler.query_rids()` (body, stand-in, proxies). `body_space_state` ←
+  `current_direct_space_state()`, cached per traveler and dropped on `physics_space_changed` (the bridge connects
+  first, once per traveler, so later listeners get the new space). Entries for freed travelers aren't dropped yet
+  (small leak; gd-playground's ab70aef fixes it with `tree_exiting`).
+- Held items: on `item_picked_up` (hand under the carrier Traveler's graphics) and on release (`item_dropped`,
+  `item_placed`, `item_removed`): remove the old held visual from the hand **first** (a `queue_free`d node would still
+  be collected), then `refresh_graphics()` (fallback: set graphics null then back). Exactly once per pick-up/release;
+  `refresh_count` is a test hook.
+- Facts: IP stand-ins and proxies name the body as their collider, so `item_from_hit` works mid-crossing. Through a
+  two-way pair the proxy lives in the pair's portal physics space (world rays can't hit it); through a one-way portal
+  it's in the world. Known limit: drops through a **moving** portal map velocity by rotation only.
+
+## Gotchas found the hard way
+
+- `var x := <Variant expression>` is a parse error ("cannot infer"): type it (`var x: bool = ...`).
+- A typed param like `portal: Node3D` makes access to script members a parse error: keep IP objects untyped/`Object`.
+- Inner classes in a reference cycle confuse the type checker: put such classes in their own files, untype back-refs.
+- A subclass may not redeclare **any** member of its parent (private vars, consts like `PlacementMath`, enums
+  like `State`) or override with a different signature/return type: rename, or match the kit's signature exactly.
+- Godot 4 calls only the most derived `_ready`/`_process`/...: call `super()` when the parent's work is needed.
+- Nodes aren't in the tree during a `SceneTree` script's `_initialize`; do scene work in `_physics_process` frames.
+- Don't write `"\u0000"` in sources (Godot warns about NUL characters on import).
+- Re-parenting owned nodes warns about owners: use `Node.replace_by()`.
+
+## Tests
+
+`tools/item_kit_check.sh` copies only `addons/item_kit` (+ `EXTRA_ADDONS`) into an empty project (Jolt, interpolation
+on), imports, and runs every `addons/item_kit/tests/*_check.gd` headless with a 60 s cap. A check extends
+`SceneTree`, prints `RESULT: PASS` / `RESULT: FAIL (n problems)` and exits non-zero on failure; any `SCRIPT ERROR`
+fails it. **Every check has negative controls** (an input it must reject). Without `EXTRA_ADDONS` the run also fails
+on any error/warning mentioning portals or travelers (the guard that IP stays optional). Run the bridge check against
+both a current IP and an older one (fallbacks). Checks: `settings`, `data`, `placement_math`, `carry_math`,
+`runtime` (verbs, spots, rules, groups, a second World3D, rays through a test passage), `carrier` (input-driven),
+`portal_bridge`, `demo`.
+
+## Host integration pattern (gd-playground)
+
+A game with a richer model subclasses instead of replacing: its item class extends `ItemInstance` (game enum
+renamed to avoid clashing with `State`, kit `state`/`space` kept in sync), its manager extends `ItemKit` (overrides
+every verb that would otherwise call `_kit_build`, keeps its own spaces/looks/mounts, emits the kit's signals), its
+hands extend `ItemCarrier` (interface answered from the player, generic input off). Openings between separate worlds
+are `ItemPassage`s; `ItemSpace.cast()` overrides reproduce the game's own masks and extra queries.
