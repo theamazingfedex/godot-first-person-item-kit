@@ -127,6 +127,8 @@ static func space_state_of(body: CollisionObject3D) -> PhysicsDirectSpaceState3D
 		# any later listener of the signal asks again.
 		traveler.set_meta(_SPACE_HOOK_META, true)
 		traveler.connect(&"physics_space_changed", func(_space: RID) -> void: _space_states.erase(id))
+		# A freed traveler's entry goes with it.
+		traveler.tree_exiting.connect(func() -> void: _space_states.erase(id))
 	if not _space_states.has(id):
 		_space_states[id] = traveler.call(&"current_direct_space_state")
 	return _space_states[id]

@@ -136,8 +136,8 @@ to the running `InputMap` only, never to `project.godot`; a project's own action
   (`entered.exit`). `through_map()` builds an affine map (a reflection for mirrors) from `transform_through()`.
 - `body_rids` ← `Traveler.query_rids()` (body, stand-in, proxies). `body_space_state` ←
   `current_direct_space_state()`, cached per traveler and dropped on `physics_space_changed` (the bridge connects
-  first, once per traveler, so later listeners get the new space). Entries for freed travelers aren't dropped yet
-  (small leak; gd-playground's ab70aef fixes it with `tree_exiting`).
+  first, once per traveler, so later listeners get the new space) and on `tree_exiting` (no entries for freed
+  travelers).
 - Held items: on `item_picked_up` (hand under the carrier Traveler's graphics) and on release (`item_dropped`,
   `item_placed`, `item_removed`): remove the old held visual from the hand **first** (a `queue_free`d node would still
   be collected), then `refresh_graphics()` (fallback: set graphics null then back). Exactly once per pick-up/release;
