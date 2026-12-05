@@ -1,0 +1,24 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_jlqb8"]
+albedo_color = Color(0.55, 0.38, 0.2, 1)
+roughness = 0.7
+
+[sub_resource type="BoxMesh" id="BoxMesh_dt60n"]
+size = Vector3(0.6, 0.6, 0.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pcf7e"]
+size = Vector3(0.6, 0.6, 0.6)
+
+[node name="Crate" type="Node3D" unique_id=1362132433]
+
+[node name="Mesh" type="MeshInstance3D" parent="." unique_id=1624327906]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+material_override = SubResource("StandardMaterial3D_jlqb8")
+mesh = SubResource("BoxMesh_dt60n")
+
+[node name="Collision" type="StaticBody3D" parent="." unique_id=1550369159]
+
+[node name="Shape" type="CollisionShape3D" parent="Collision" unique_id=152497376]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+shape = SubResource("BoxShape3D_pcf7e")

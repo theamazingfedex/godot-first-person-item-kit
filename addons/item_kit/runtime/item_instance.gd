@@ -1,0 +1,58 @@
+class_name ItemInstance
+extends RefCounted
+## One item in the game: which kind it is, whether it's lying loose, fixed in
+## place, held or attached to another item, in which space, and the nodes
+## that make it up now (they're rebuilt whenever its state changes, so keep
+## the ItemInstance, not them).
+##
+## Items placed on fixed items are attached to them: `parent` is what an item
+## sits on, `rel` its transform relative to that item, and `children` what
+## sits on it. An item with no parent is the root of its group, and owns the
+## nodes for the whole group (one body, one visual), so the group always
+## moves as one: carried, dropped, thrown or placed. Attached items have no
+## nodes of their own.
+
+enum State {
+	## A physics body (RigidBody3D) lying, sliding or flying about.
+	LOOSE,
+	## Fixed in place: placed.
+	FIXED,
+	## In a carrier's hand: no body, only a visual under the hand.
+	HELD,
+	## Part of another item's group (see `parent`).
+	ATTACHED,
+	## Fixed to a moving part of something (a vehicle's door, a cart); the
+	## game decides what that means.
+	MOUNTED,
+}
+
+## Its kind (a copy's definition, when it has values).
+var definition: ItemDefinition
+var state := State.LOOSE
+## The space it's in (LOOSE, FIXED and MOUNTED roots).
+var space: ItemSpace
+## A root's body (LOOSE, FIXED), else null.
+var body: CollisionObject3D
+## A root's visual: under its body, under its space's visual parent, or under
+## the hand when held.
+var visual: Node3D
+## Who holds it (HELD): the hand node.
+var carrier: Node
+## Anything the game wants to keep with the item across rebuilds (a light's
+## switch, a fill level...).
+var data := {}
+
+## What it's attached to (null for a root), where relative to that item, and
+## what's attached to it.
+var parent: ItemInstance
+var rel := Transform3D.IDENTITY
+var children: Array[ItemInstance] = []
+
+
+func _init(p_definition: ItemDefinition = null) -> void:
+	definition = p_definition
+
+
+## Its id (its definition's).
+func id() -> String:
+	return definition.id

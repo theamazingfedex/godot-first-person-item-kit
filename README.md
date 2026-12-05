@@ -1,0 +1,176 @@
+# Godot First-Person Item Kit
+
+**Item Kit** (`addons/item_kit/`) is a GDScript addon for items defined in data files that a player picks up, carries, **throws** and **places**,
+in one or more physics spaces, and through portals when
+[Impossible Portals](https://github.com/theamazingfedex/gothrough-godot) is in the project.
+
+- Items are `ItemDefinition` resources (`.tres`): a name, a model scene, mass, which surfaces they go on,
+  traits and an optional procedural generator. The catalog finds them by folder; nothing is registered in code.
+- One node on your player (`ItemCarrier`) gives pick up, drop, throw (hold to charge) and placement with a
+  preview, turning, a snap grid and placement rules.
+- With Impossible Portals: loose items are travelers (they fall and fly through portals), and gazes, drops,
+  throws and the placement preview go through portals, mirrors included.
+
+Tested on Godot 4.7.2 (core) and 4.8-beta3 (core alone, and with Impossible Portals at gothrough-godot `3680d18`,
+which has the opening test, graphics refresh, query exclusion and physics-space signal, and at the older `8f0ad32`,
+which hasn't: the bridge falls back for each). Jolt Physics. The core needs no other addon, and runs with no errors or warnings without it.
+
+Item Kit started in [gd-playground](https://github.com/theamazingfedex/gd-playground), whose van, items and player
+run on it.
+
+## Contents
+
+- [Repository layout](#repository-layout)
+- [Quick start](#quick-start)
+- [Settings](#settings)
+- [API](#api)
+- [Impossible Portals](#impossible-portals)
+- [License](#license)
+- [Tests](#tests)
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `addons/item_kit/` | The addon: copy this folder into your project |
+| `addons/item_kit/demo/` | A demo scene: a floor, a wall, three items and a first-person player (`demo.tscn`) |
+| `addons/item_kit/tests/` | Headless checks (see [Tests](#tests)) |
+| `tools/item_kit_check.sh` | Runs the checks in an empty temporary project |
+| `project.godot` | This repository is a Godot project: open it and press F5 to play the demo |
+| `LICENSE.md` | MIT |
+
+## Quick start
+
+1. Copy `addons/item_kit/` into your project (keep a copy of `LICENSE.md` with it, as the MIT License asks). Optionally enable **Item Kit** in *Project Settings → Plugins*:
+   that only shows its settings in the editor; every setting has a default.
+2. Make items: in the FileSystem dock, right-click a folder under `res://items/` → *New Resource* →
+   `ItemDefinition`. Give it a display name and a scene: a model whose origin is the middle of the face that
+   goes against a surface (a floor item's base), with meshes and `CollisionShape3D`s under any body.
+   Use another folder by setting `item_kit/catalog/roots`.
+3. On your `CharacterBody3D` player, add an **`ItemCarrier`** node and set its `eye` to your `Camera3D`.
+4. Put items in the level: `ItemKit.of(self).spawn("crate", transform)` (by id, or pass the
+   `ItemDefinition`). An `ItemKit` node is made under the current scene the first time something asks for
+   it; you may also place one yourself (at the origin).
+5. Portals (optional, Godot 4.8+): copy `addons/impossible_portals/` in too. Nothing else to do.
+
+```text
+Player (CharacterBody3D)
+├── CollisionShape3D
+├── Camera3D
+│   └── PortalRenderer          (Impossible Portals, optional)
+├── Traveler                    (Impossible Portals, optional; crossing_point = Camera3D)
+└── ItemCarrier                 eye = Camera3D
+```
+
+`addons/item_kit/demo/demo.tscn` is a complete example (with Impossible Portals present it adds a portal pair).
+
+### Controls (default actions, added at run time only if your input map lacks them)
+
+| Action setting | Default | Does |
+|---|---|---|
+| `item_kit/input/interact` | E | Pick up what you look at; drop what you carry |
+| `item_kit/input/primary` | Left mouse | Click: drop where it's shown (a flick of the view tosses it). Hold, then let go: throw, charged. In placement mode: place |
+| `item_kit/input/place_mode` | F | Placement mode on/off while carrying |
+| `item_kit/input/place_rotate` | R | Quarter turn |
+| `item_kit/input/place_further` / `place_closer` | Wheel | Move the spot |
+| `item_kit/input/place_grid` | G | Cycle the snap grid (off, 0.25, 0.5, 1 m) |
+| `item_kit/input/place_cancel` | Right mouse | Leave placement mode |
+
+Each setting holds an action **name**: point it at your own action to rebind.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `item_kit/catalog/roots` | `["res://items"]` | Folders searched (with sub-folders) for `ItemDefinition`s |
+| `item_kit/visuals/builder_script` | `""` | A script with `static func build(def, look) -> Node3D` that draws items; empty draws the model as authored (bodies removed; ghosts tinted) |
+| `item_kit/physics/static_mask` | `1` | Layer bits of level geometry |
+| `item_kit/physics/item_layer` | `4` | Layer bits item bodies are on |
+| `item_kit/physics/interact_mask` | `5` | What gaze rays hit |
+| `item_kit/bridges/impossible_portals` | `true` | Hook up to Impossible Portals when it's present |
+| `item_kit/input/*` | `item_kit_*` | Action names (above) |
+
+## API
+
+| Class | What it is |
+|---|---|
+| `ItemDefinition` (Resource) | A kind of item: `display_name`, `category`, `scene` or `generator`, `attach` (FLOOR/WALL/CEILING), `mass`, `traits`, `also_on_walls`, `id_override`. `id`, `collision_shapes()`, `corners()`, `radius()`, `marker(kind)`, `build_visual(look)`, `variant(values)`, `roll_values(seed)` |
+| `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
+| `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()` |
+| `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `pick_up`, `drop`, **`throw`**, `place`, `spot_for`, `fits`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed` |
+| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD), `space`, `body`, `visual`, `data` (yours, kept across rebuilds) |
+| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze()`; signal `prompt_changed`. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
+| `ItemRay` (static) | `cast`/`trace` through passages |
+| `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D` |
+| `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
+| `ItemCarryMath`, `PlacementMath` (static) | The pure maths: hold point, keeping drops clear of the body, swing and throw velocity, tap vs hold; surfaces, orientation, grid snapping |
+
+**Placement rules.** `kit.add_rule(func(ctx) -> String: ...)`: return why `ctx.spot` is refused, or `""`. `ctx` has
+`item`, `spot` (`transform`, `normal`, `space`), `space` and `hit`. Built in: the item's surface kind, not on a loose
+item, no overlap.
+
+**Several physics spaces.** For a room simulated in its own `World3D` (a SubViewport with `own_world_3d`): make an
+`ItemSpace(id, body_parent_in_that_world, visual_parent_in_the_drawn_scene)`, spawn into it, and write an
+`ItemPassage` for the opening: `crossing()` for rays and drops, `step()` to hand loose items across
+(`kit.move_to_space()`).
+
+## Impossible Portals
+
+`ItemPortalsBridge` runs when an `ItemKit` is ready, if `Portal` and `Traveler` are in the project's global class
+list from `addons/impossible_portals`. It never names their classes in code, so Item Kit parses without them.
+
+- Loose item bodies get a `Traveler` whose `graphics` is the item's visual. For items sliced cleanly at the plane,
+  use Impossible Portals' traveler shader in your item scenes (it has no automatic material conversion); otherwise
+  they cross correctly and poke through the plane while straddling.
+- **Rays** (gaze, drop, throw, placement preview) go through portals with each portal's `intersect_segment(from, to,
+  true)` (the drawn opening, so a gaze stops at the frame you see), continued with `transform_through()`; mirrors
+  front only; nothing through inactive portals or impassable mirrors.
+- **Query exclusion:** `ItemKit.body_rids(body)` is the body's `Traveler.query_rids()` (the body, its world stand-in
+  and its proxies), built fresh for each query. `ItemCarrier.exclude()` and the placement overlap test use it, so a
+  carrier or item straddling a portal never hits itself.
+- **Physics space:** `ItemKit.body_space_state(body)` is the body's `Traveler.current_direct_space_state()` (a portal
+  physics space while it straddles), fetched again after `physics_space_changed`.
+- **Held items:** a carrier whose hand is under its `Traveler`'s `graphics` has it `refresh_graphics()` once when it
+  picks something up and once when it lets go (drop, throw, place), with the held visual taken out of the hand
+  first, so the held item is sliced and cloned with the carrier.
+- Ray hits on a straddling body's stand-ins and proxies name the body itself, so `item_from_hit()` works mid-crossing.
+- **Older copies of Impossible Portals** (without those members) still work: the bridge checks `has_method` /
+  `has_signal` and falls back to its own opening test, the body's own RID, the world's space, and re-assigning
+  `graphics`.
+
+Known limit: a drop through a **moving** portal maps the velocity by the portal pair's rotation only (not the portals'
+own velocity).
+
+## License
+
+Item Kit is released under the MIT License, see [LICENSE.md](LICENSE.md).
+
+## Tests
+
+`tools/item_kit_check.sh` copies `addons/item_kit/` into an empty temporary project and runs every
+`addons/item_kit/tests/*_check.gd` headless, each capped at 60 s. Run it from the repository root with bash (Git Bash
+on Windows) and a Godot console binary:
+
+```bash
+GODOT=/path/to/godot tools/item_kit_check.sh
+CHECKS="runtime_check carrier_check" GODOT=/path/to/godot tools/item_kit_check.sh
+# With Impossible Portals (Godot 4.8+): point EXTRA_ADDONS at its addons/impossible_portals folder.
+EXTRA_ADDONS=/path/to/gothrough-godot/addons/impossible_portals GODOT=/path/to/godot4.8 tools/item_kit_check.sh
+```
+
+Without `EXTRA_ADDONS` the run is the permanent guard that Item Kit works with no portals addon: it also fails on any
+error or warning mentioning portals or travelers.
+
+| Check | Covers |
+|---|---|
+| `settings_check` | Defaults, project values, input actions added only when missing |
+| `data_check` | Catalog roots, duplicates, `.remap`, `register`, `id_override`, markers, default and custom visual builders |
+| `placement_math_check` | Surfaces, orientation, grid direction, snapping |
+| `carry_math_check` | Hold point, clear of body, swing and throw, tap vs hold |
+| `runtime_check` | Spawn, pick up, drop, throw, place; spots and rules; a second `World3D` space; rays through a passage |
+| `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events |
+| `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |
+| `demo_check` | The demo scene |
+
+Each check has negative controls (inputs it must reject).

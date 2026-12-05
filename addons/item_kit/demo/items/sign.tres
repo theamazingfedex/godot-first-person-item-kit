@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ItemDefinition" format=3]
+
+[ext_resource type="Resource" path="res://addons/item_kit/demo/items/demo_category.tres" id="1_itdqa"]
+[ext_resource type="PackedScene" path="res://addons/item_kit/demo/items/sign.tscn" id="2_2783j"]
+[ext_resource type="Script" path="res://addons/item_kit/data/item_definition.gd" id="3_8tduu"]
+[ext_resource type="Script" path="res://addons/item_kit/data/item_trait.gd" id="4_ywidf"]
+
+[resource]
+script = ExtResource("3_8tduu")
+display_name = "sign"
+category = ExtResource("1_itdqa")
+scene = ExtResource("2_2783j")
+attach = 1
+mass = 2.0

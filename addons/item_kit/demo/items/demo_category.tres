@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="ItemCategory" format=3]
+
+[ext_resource type="Script" path="res://addons/item_kit/data/item_category.gd" id="1_sadj0"]
+
+[resource]
+script = ExtResource("1_sadj0")
+display_name = "Demo"
+description = "Item Kit's demo items"

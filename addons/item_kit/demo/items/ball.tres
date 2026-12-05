@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemDefinition" format=3]
+
+[ext_resource type="Resource" path="res://addons/item_kit/demo/items/demo_category.tres" id="1_jgqk5"]
+[ext_resource type="PackedScene" path="res://addons/item_kit/demo/items/ball.tscn" id="2_7mfmx"]
+[ext_resource type="Script" path="res://addons/item_kit/data/item_definition.gd" id="3_4acab"]
+[ext_resource type="Script" path="res://addons/item_kit/data/item_trait.gd" id="4_fppkf"]
+
+[resource]
+script = ExtResource("3_4acab")
+display_name = "ball"
+category = ExtResource("1_jgqk5")
+scene = ExtResource("2_7mfmx")
+mass = 1.0

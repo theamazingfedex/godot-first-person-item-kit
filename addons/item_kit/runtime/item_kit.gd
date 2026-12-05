@@ -1,0 +1,648 @@
+class_name ItemKit
+extends Node3D
+## Runs every item in a scene tree: makes them, picks them up, drops,
+## throws and places them, and works out where they may be placed.
+##
+## There's one per scene tree. Put it in your main scene if you like (at the
+## origin, unrotated); otherwise ItemKit.of(any_node) makes one under the
+## current scene the first time something asks for it. Bodies of items in
+## the root space (the scene's own World3D) are its children.
+##
+## Items placed on fixed items are attached to them, and a group moves as one
+## (see ItemInstance): picking up an attached item detaches it with what's on
+## it; dropping or throwing a group throws all of it as one body.
+##
+## Extending it, all optional:
+## - add_rule(callable): a placement rule, `func(ctx: Dictionary) -> String`
+##   returning why a spot is refused ("" for fine); ctx has item, spot,
+##   space, hit.
+## - add_passage(passage): an opening rays and drops go through (see
+##   ItemPassage). The Impossible Portals bridge adds one for its portals.
+## - the signals, e.g. loose_body_built to add something to every loose
+##   item's body (the portals bridge adds a Traveler).
+## - a subclass, for a game whose items do more (gd-playground's
+##   ItemManager): the group helpers (members(), root_of(), group_bounds(),
+##   build_group_visual(), new_group_rigid_body(), held_visual()...) are the
+##   kit's own building blocks.
+
+const _PlacementMath = preload("res://addons/item_kit/geometry/placement_math.gd")
+const State = ItemInstance.State
+
+## An item was made.
+signal item_spawned(item: ItemInstance)
+## An item was taken into a hand.
+signal item_picked_up(item: ItemInstance, hand: Node3D)
+## An item was let go of, gently or thrown (see item_thrown).
+signal item_dropped(item: ItemInstance)
+## An item was thrown, with this velocity (in its space's coordinates).
+signal item_thrown(item: ItemInstance, velocity: Vector3)
+## An item was fixed in place (on its own, or attached to another).
+signal item_placed(item: ItemInstance)
+## A loose group's body was made (it is rebuilt on every state change).
+signal loose_body_built(item: ItemInstance, body: RigidBody3D)
+## An item moved to another space (a passage handed it across).
+signal item_changed_space(item: ItemInstance, from: ItemSpace, to: ItemSpace)
+## An item was removed from the game.
+signal item_removed(item: ItemInstance)
+
+## The group every ItemKit is in.
+const GROUP := &"item_kit"
+## Held groups bigger than this across (m) are drawn shrunk to fit the hand.
+const HELD_MAX_SIZE := 0.8
+## Held groups wider than this (radius, m) are drawn farther out, so their
+## near side is no closer than a small item's.
+const HELD_CLEAR_RADIUS := 0.27
+## The meta on bodies and shapes naming the item (group member) they are.
+const ITEM_META := &"item"
+# The meta on visuals the kit moves with their bodies (separate spaces).
+const _FOLLOW_META := &"item_kit_follow"
+
+## The scene's own physics space.
+var root_space: ItemSpace
+## Every item in the game (attached ones too).
+var items: Array[ItemInstance] = []
+## Openings rays and drops go through.
+var passages: Array[ItemPassage] = []
+## Placement rules (see the class description).
+var rules: Array[Callable] = []
+
+# Per group root (by instance id): {center, radius} of the whole group,
+# relative to the root.
+var _group_info := {}
+var _rid_providers: Array[Callable] = []
+var _space_state_providers: Array[Callable] = []
+var _ghost: Node3D
+var _ghost_key := []
+
+
+func _init() -> void:
+	name = "ItemKit"
+	root_space = ItemSpace.new(&"world", self)
+
+
+func _enter_tree() -> void:
+	add_to_group(GROUP)
+
+
+func _ready() -> void:
+	_pending.erase(self)
+	ItemPortalsBridge.attach(self)
+
+
+## The ItemKit of `node`'s scene tree, made under the current scene (added
+## when the tree is next free to take it) if there's none.
+static func of(node: Node) -> ItemKit:
+	var tree := node.get_tree()
+	var found := tree.get_first_node_in_group(GROUP)
+	if found != null:
+		return found as ItemKit
+	for kit in _pending:
+		if is_instance_valid(kit) and kit.get_meta(&"tree") == tree:
+			return kit
+	var kit := ItemKit.new()
+	kit.set_meta(&"tree", tree)
+	_pending.append(kit)
+	var parent: Node = tree.current_scene if tree.current_scene != null else tree.root
+	parent.add_child.call_deferred(kit)
+	return kit
+
+static var _pending: Array[ItemKit] = []
+
+
+## Adds a placement rule.
+func add_rule(rule: Callable) -> void:
+	rules.append(rule)
+
+
+## Adds a passage.
+func add_passage(passage: ItemPassage) -> void:
+	if passage not in passages:
+		passages.append(passage)
+
+
+## Removes a passage.
+func remove_passage(passage: ItemPassage) -> void:
+	passages.erase(passage)
+
+
+## Adds a source of the RIDs that stand for a body in queries:
+## `func(body: CollisionObject3D) -> Array[RID]`, [] for no opinion. The
+## portals bridge adds one (a body straddling a portal also has a stand-in
+## and proxies).
+func add_rid_provider(provider: Callable) -> void:
+	_rid_providers.append(provider)
+
+
+## Adds a source of the physics space a body is simulated in now:
+## `func(body: CollisionObject3D) -> PhysicsDirectSpaceState3D`, null for no
+## opinion. The portals bridge adds one (a portal physics space while a body
+## straddles a portal).
+func add_space_state_provider(provider: Callable) -> void:
+	_space_state_providers.append(provider)
+
+
+## Every RID that stands for `body` in physics queries, for an `exclude`
+## list: the body's own, and whatever stands for it elsewhere (a portal's
+## copies of it). Build it for each query; don't keep it.
+func body_rids(body: CollisionObject3D) -> Array[RID]:
+	if body == null or not is_instance_valid(body):
+		return []
+	for provider in _rid_providers:
+		var rids: Array[RID] = provider.call(body)
+		if not rids.is_empty():
+			return rids
+	var own: Array[RID] = [body.get_rid()]
+	return own
+
+
+## The physics space `body` is simulated in now, for queries about its
+## surroundings: its world's, or another one a bridge knows of (a portal
+## physics space while it straddles a portal).
+func body_space_state(body: CollisionObject3D) -> PhysicsDirectSpaceState3D:
+	if body == null or not is_instance_valid(body) or not body.is_inside_tree():
+		return null
+	for provider in _space_state_providers:
+		var state: PhysicsDirectSpaceState3D = provider.call(body)
+		if state != null:
+			return state
+	return body.get_world_3d().direct_space_state
+
+
+# --- Making and removing -----------------------------------------------------------
+
+## Makes an item of a kind (an ItemDefinition, or an id in ItemCatalog) at
+## `t`, loose or fixed, in `space` (default: the root space). Null if there's
+## no such kind.
+func spawn(kind: Variant, t: Transform3D, space: ItemSpace = null, fixed := false) -> ItemInstance:
+	var def := _definition(kind)
+	if def == null:
+		push_warning("ItemKit: no item kind %s" % str(kind))
+		return null
+	var item := ItemInstance.new(def)
+	items.append(item)
+	_kit_build(item, State.FIXED if fixed else State.LOOSE, space if space != null else root_space, t)
+	item_spawned.emit(item)
+	return item
+
+
+## Makes an item of a kind straight into a hand.
+func spawn_held(kind: Variant, hand: Node3D) -> ItemInstance:
+	var def := _definition(kind)
+	if def == null:
+		return null
+	var item := ItemInstance.new(def)
+	items.append(item)
+	item_spawned.emit(item)
+	pick_up(item, hand)
+	return item
+
+
+## Takes an item and what's on it out of the game.
+func remove(item: ItemInstance) -> void:
+	if item.parent != null:
+		detach(item)
+	else:
+		_kit_clear(item)
+	for entry in members(item):
+		items.erase(entry[0])
+	item_removed.emit(item)
+
+
+# --- Verbs -------------------------------------------------------------------------
+
+## Takes an item, and what's on it, into a hand (a Node3D the visual goes
+## under, moving with the carrier). If it was on something, it's detached.
+func pick_up(item: ItemInstance, hand: Node3D) -> void:
+	if item.parent != null:
+		detach(item)
+	else:
+		_kit_clear(item)
+	_set_group_state(item, State.HELD, null)
+	item.carrier = hand
+	item.visual = held_visual(item, ItemVisualsDefault.HELD)
+	hand.add_child(item.visual)
+	item_picked_up.emit(item, hand)
+
+
+## Lets go of a group at `t` in `space` (default: the root space), moving at
+## `velocity` (in that space's coordinates).
+func drop(item: ItemInstance, t: Transform3D, velocity := Vector3.ZERO, space: ItemSpace = null,
+		spin := Vector3.ZERO) -> void:
+	_kit_build(item, State.LOOSE, space if space != null else root_space, t, velocity, spin)
+	item_dropped.emit(item)
+
+
+## Throws a group: lets go of it at `t` in `space` moving at `velocity`.
+func throw(item: ItemInstance, t: Transform3D, velocity: Vector3, space: ItemSpace = null,
+		spin := Vector3.ZERO) -> void:
+	drop(item, t, velocity, space, spin)
+	item_thrown.emit(item, velocity)
+
+
+## Fixes a group in place at a spot from spot_for() (it must be valid): on its
+## own, or attached to the fixed item the spot is on.
+func place(item: ItemInstance, spot: Dictionary) -> void:
+	var on: ItemInstance = spot.get("parent")
+	if on != null:
+		attach(item, on, spot.transform)
+	else:
+		_kit_build(item, State.FIXED, spot.space, spot.transform)
+	item_placed.emit(item)
+
+
+## Moves a loose or fixed group to another space (a passage handing it
+## across), keeping its state, at `t` with `velocity` there.
+func move_to_space(item: ItemInstance, space: ItemSpace, t: Transform3D, velocity := Vector3.ZERO,
+		spin := Vector3.ZERO) -> void:
+	var from := item.space
+	_kit_build(item, item.state, space, t, velocity, spin)
+	item_changed_space.emit(item, from, space)
+
+
+## Attaches `item` (and what's on it) to `parent` at `t`, a transform in the
+## parent's space, and rebuilds the parent's group with it.
+func attach(item: ItemInstance, parent: ItemInstance, t: Transform3D) -> void:
+	var root := root_of(parent)
+	var root_t := _kit_root_transform(root)
+	_kit_clear(item)
+	item.parent = parent
+	parent.children.append(item)
+	item.rel = (root_t * chain_of(parent)).affine_inverse() * t
+	_kit_rebuild(root, root_t)
+
+
+## Takes an item (and what's on it) off what it's attached to, and rebuilds
+## the group it came from without it. The item is left without nodes.
+func detach(item: ItemInstance) -> void:
+	var root := root_of(item)
+	var root_t := _kit_root_transform(root)
+	item.parent.children.erase(item)
+	item.parent = null
+	item.rel = Transform3D.IDENTITY
+	_kit_rebuild(root, root_t)
+
+
+# --- Placement ---------------------------------------------------------------------
+
+## Where `item` would go against the surface of a hit from ItemRay.cast():
+## {transform, normal, space, through, parent, valid, reason}. `forward` and
+## `up_hint` are the viewer's, in the coordinates the ray started in (the
+## hit's `through` maps them across passages); `turn` turns it about the
+## surface's normal; `grid` > 0 snaps it to a grid of that size from
+## `grid_origin` (in the hit's space). On a fixed item, `parent` is that item
+## (placing attaches to it).
+func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Vector3, turn := 0.0,
+		grid := 0.0, grid_origin := Vector3.ZERO) -> Dictionary:
+	var def := item.definition
+	var space: ItemSpace = hit.get("space", root_space)
+	var through: Transform3D = hit.get("through", Transform3D.IDENTITY)
+	var n: Vector3 = (hit.normal as Vector3).normalized()
+	var fwd := (through.basis * forward).normalized()
+	var up := (through.basis * up_hint).normalized()
+	var basis := _PlacementMath.placement_basis(def, n, fwd, up, turn)
+	var pos: Vector3 = hit.position
+	if grid > 0.0:
+		pos = _PlacementMath.snap_position(def, basis, pos, n, grid_origin, grid)
+	var spot := {transform = Transform3D(basis, pos), normal = n, space = space, through = through,
+		parent = null, valid = false, reason = ""}
+	var under := item_from_hit(hit)
+	if under != null and root_of(under).state == State.FIXED:
+		spot.parent = under
+	if not _PlacementMath.surface_ok(def, n):
+		spot.reason = "It goes on %s" % _PlacementMath.surface_name(def)
+	elif under != null and root_of(under).state == State.LOOSE:
+		spot.reason = "Place it on something that isn't loose"
+	elif not fits(item, space, spot.transform):
+		spot.reason = "Something is in the way"
+	else:
+		var ctx := {item = item, spot = spot, space = space, hit = hit}
+		for rule in rules:
+			var reason: String = rule.call(ctx)
+			if not reason.is_empty():
+				spot.reason = reason
+				break
+	spot.valid = spot.reason.is_empty()
+	return spot
+
+
+## Whether a group at `t` in `space` would overlap level geometry or another
+## item (itself excluded).
+func fits(item: ItemInstance, space: ItemSpace, t: Transform3D) -> bool:
+	var state := space.space_state()
+	if state == null:
+		return false
+	var exclude := body_rids(item.body)
+	for entry in members(item):
+		for shape in (entry[0] as ItemInstance).definition.query_shapes():
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = shape[0]
+			q.transform = t * (entry[1] as Transform3D) * (shape[1] as Transform3D)
+			q.collision_mask = space.static_mask | space.item_layer
+			q.exclude = exclude
+			for result in state.intersect_shape(q, 8):
+				# A body standing for this group (a portal's copy of it) isn't in the way.
+				var other := item_of_body(result.collider)
+				if other == null or root_of(other) != item:
+					return false
+	return true
+
+
+## Shows the placement preview of a group at `t` in `space`, tinted by
+## whether the spot is valid.
+func show_ghost(item: ItemInstance, t: Transform3D, valid: bool, space: ItemSpace = null) -> void:
+	space = space if space != null else root_space
+	var key := [item, valid, space]
+	if _ghost == null or not is_instance_valid(_ghost) or key != _ghost_key:
+		hide_ghost()
+		_ghost = build_group_visual(item, ItemVisualsDefault.GHOST if valid else ItemVisualsDefault.GHOST_BAD)
+		_ghost.name = "PlacementGhost"
+		space.visual_parent.add_child(_ghost)
+		_ghost_key = key
+	_ghost.transform = t
+	_ghost.reset_physics_interpolation()
+
+
+## Hides the placement preview.
+func hide_ghost() -> void:
+	if _ghost != null and is_instance_valid(_ghost):
+		_ghost.queue_free()
+	_ghost = null
+	_ghost_key = []
+
+
+## The preview node now shown, or null.
+func ghost() -> Node3D:
+	return _ghost if _ghost != null and is_instance_valid(_ghost) else null
+
+
+# --- Lookups -----------------------------------------------------------------------
+
+## The item a ray hit (from any physics space), if any: the group member
+## whose shape was hit (or its group's root, for a body standing for it).
+func item_from_hit(hit: Dictionary) -> ItemInstance:
+	if hit.is_empty():
+		return null
+	var collider: Object = hit.get("collider")
+	if collider == null and hit.has("collider_id"):
+		collider = instance_from_id(hit.collider_id)
+	if collider is CollisionObject3D and hit.has("shape") and int(hit.shape) < _shape_count(collider):
+		var owner_id: int = collider.shape_find_owner(hit.shape)
+		var owner: Object = collider.shape_owner_get_owner(owner_id)
+		if owner != null and owner.has_meta(ITEM_META):
+			return owner.get_meta(ITEM_META)
+	if collider != null and collider.has_meta(ITEM_META):
+		return collider.get_meta(ITEM_META)
+	return null
+
+
+## The item (group root) a body belongs to, or null.
+func item_of_body(body: Object) -> ItemInstance:
+	if body != null and is_instance_valid(body) and body.has_meta(ITEM_META):
+		return body.get_meta(ITEM_META)
+	return null
+
+
+## Where an item is, in its space's coordinates (a held item's visual's
+## global transform).
+func transform_of(item: ItemInstance) -> Transform3D:
+	var root := root_of(item)
+	if root.state == State.HELD:
+		return (root.visual.global_transform if is_instance_valid(root.visual) else Transform3D.IDENTITY) \
+			* chain_of(item)
+	return (root.body.transform if is_instance_valid(root.body) else Transform3D.IDENTITY) * chain_of(item)
+
+
+## Every item in a space (attached ones too).
+func items_in(space: ItemSpace) -> Array[ItemInstance]:
+	var out: Array[ItemInstance] = []
+	for item in items:
+		if item.state != State.HELD and item.space == space:
+			out.append(item)
+	return out
+
+
+# --- Groups (building blocks, also for subclasses) -------------------------------
+
+## A group's members, root first: [[item, transform relative to the root], ...].
+static func members(root: ItemInstance) -> Array:
+	var out := [[root, Transform3D.IDENTITY]]
+	var i := 0
+	while i < out.size():
+		var entry: Array = out[i]
+		for child: ItemInstance in entry[0].children:
+			out.append([child, entry[1] * child.rel])
+		i += 1
+	return out
+
+
+## The root of an item's group.
+static func root_of(item: ItemInstance) -> ItemInstance:
+	var r := item
+	while r.parent != null:
+		r = r.parent
+	return r
+
+
+## An item's transform relative to its group's root.
+static func chain_of(item: ItemInstance) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var m := item
+	while m.parent != null:
+		t = m.rel * t
+		m = m.parent
+	return t
+
+
+## A group's middle and how far it reaches from its root: {center, radius}
+## (remembered until forget_group()).
+func group_info(root: ItemInstance) -> Dictionary:
+	var id := root.get_instance_id()
+	if not _group_info.has(id):
+		var corners := PackedVector3Array()
+		for entry in members(root):
+			for c in (entry[0] as ItemInstance).definition.corners():
+				corners.append(entry[1] * c)
+		var center := Vector3.ZERO
+		for c in corners:
+			center += c
+		center /= maxf(corners.size(), 1)
+		var radius := 0.0
+		for c in corners:
+			radius = maxf(radius, c.length())
+		_group_info[id] = {center = center, radius = radius}
+	return _group_info[id]
+
+
+## Forgets a group's remembered middle and reach (its members changed).
+func forget_group(root: ItemInstance) -> void:
+	_group_info.erase(root.get_instance_id())
+
+
+## A group's size and the middle of its base, in the root's space, as it
+## would stand upright: {size, base}.
+static func group_bounds(root: ItemInstance) -> Dictionary:
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for entry in members(root):
+		var to_root: Transform3D = entry[1]
+		for corner in (entry[0] as ItemInstance).definition.corners():
+			var c := to_root * corner
+			low = low.min(c)
+			high = high.max(c)
+	return {size = high - low, base = Vector3((low.x + high.x) * 0.5, low.y, (low.z + high.z) * 0.5)}
+
+
+## One rigid body for a whole group: every member's shapes, their total mass.
+static func new_group_rigid_body(root: ItemInstance) -> RigidBody3D:
+	var rb := RigidBody3D.new()
+	rb.name = root.definition.display_name.to_pascal_case()
+	var mass := 0.0
+	for entry in members(root):
+		mass += (entry[0] as ItemInstance).definition.mass
+	rb.mass = mass
+	rb.continuous_cd = true
+	add_group_shapes(rb, root)
+	rb.set_meta(ITEM_META, root)
+	return rb
+
+
+## Every member's collision shapes, each tagged with its member so a ray hit
+## says which item in the group was hit.
+static func add_group_shapes(body: CollisionObject3D, root: ItemInstance) -> void:
+	for entry in members(root):
+		for shape in (entry[0] as ItemInstance).definition.collision_shapes():
+			var cs := CollisionShape3D.new()
+			cs.shape = shape[0]
+			cs.transform = entry[1] * shape[1]
+			cs.set_meta(ITEM_META, entry[0])
+			body.add_child(cs)
+
+
+## Every member's visual for a look, in place relative to the root.
+static func build_group_visual(root: ItemInstance, look: Variant) -> Node3D:
+	var container := Node3D.new()
+	container.name = "Visual"
+	for entry in members(root):
+		var member: ItemInstance = entry[0]
+		var v := member.definition.build_visual(look)
+		v.transform = entry[1]
+		v.set_meta("member", member)
+		container.add_child(v)
+	return container
+
+
+## A group drawn in a hand (no collision): it stands on the hand by the
+## middle of its base. A group bigger than HELD_MAX_SIZE across is shrunk to
+## fit, and one wider than HELD_CLEAR_RADIUS sits farther out, so it doesn't
+## fill the view. It's turned a little toward the viewer, unless
+## `aims_ahead` (a flashlight).
+static func held_visual(root: ItemInstance, look: Variant, aims_ahead := false) -> Node3D:
+	var group := build_group_visual(root, look)
+	var bounds := group_bounds(root)
+	var size: Vector3 = bounds.size
+	var s := minf(1.0, HELD_MAX_SIZE / maxf(size[size.max_axis_index()], 0.001))
+	var base: Vector3 = bounds.base
+	group.position = -base
+	var radius := Vector2(size.x, size.z).length() * 0.5 * s
+	var v := Node3D.new()
+	v.name = "Held"
+	v.rotation = Vector3.ZERO if aims_ahead else Vector3(0.15, 0.6, 0.0)
+	v.scale = Vector3.ONE * s
+	v.position = Vector3(0.0, 0.0, -maxf(radius - HELD_CLEAR_RADIUS, 0.0))
+	v.add_child(group)
+	return v
+
+
+# --- Internals ---------------------------------------------------------------------
+
+func _physics_process(delta: float) -> void:
+	for p in passages.duplicate():
+		p.step(self, delta)
+
+
+func _process(_delta: float) -> void:
+	# Visuals the kit put apart from their bodies (a separate physics space)
+	# follow them.
+	for item in items:
+		if item.state == State.LOOSE and is_instance_valid(item.body) and is_instance_valid(item.visual) \
+				and item.visual.has_meta(_FOLLOW_META):
+			item.visual.transform = item.body.transform
+
+
+func _definition(kind: Variant) -> ItemDefinition:
+	if kind is ItemDefinition:
+		return kind
+	return ItemCatalog.get_item(str(kind))
+
+
+static func _shape_count(body: CollisionObject3D) -> int:
+	var n := 0
+	for owner_id in body.get_shape_owners():
+		n += body.shape_owner_get_shape_count(owner_id)
+	return n
+
+
+# Sets a root's state and space, and its members' (ATTACHED, same space).
+func _set_group_state(root: ItemInstance, state: State, space: ItemSpace) -> void:
+	for entry in members(root):
+		var m: ItemInstance = entry[0]
+		m.state = State.ATTACHED if m != root else state
+		m.space = space
+	root.carrier = null
+
+
+# A root's transform in its space.
+func _kit_root_transform(root: ItemInstance) -> Transform3D:
+	return root.body.transform if is_instance_valid(root.body) else Transform3D.IDENTITY
+
+
+# Rebuilds a group where it is, keeping its state and motion.
+func _kit_rebuild(root: ItemInstance, root_t: Transform3D) -> void:
+	var lin := Vector3.ZERO
+	var ang := Vector3.ZERO
+	if root.body is RigidBody3D:
+		lin = (root.body as RigidBody3D).linear_velocity
+		ang = (root.body as RigidBody3D).angular_velocity
+	_kit_build(root, root.state, root.space, root_t, lin, ang)
+
+
+func _kit_build(root: ItemInstance, state: State, space: ItemSpace, t: Transform3D, velocity := Vector3.ZERO,
+		spin := Vector3.ZERO) -> void:
+	_kit_clear(root)
+	forget_group(root)
+	_set_group_state(root, state, space)
+	var body: CollisionObject3D
+	if state == State.LOOSE:
+		var rigid := new_group_rigid_body(root)
+		rigid.linear_velocity = velocity
+		rigid.angular_velocity = spin
+		body = rigid
+	else:
+		body = StaticBody3D.new()
+		body.name = root.definition.display_name.to_pascal_case() if not root.definition.display_name.is_empty() else "Item"
+		add_group_shapes(body, root)
+		body.set_meta(ITEM_META, root)
+	body.collision_layer = space.item_layer
+	body.collision_mask = space.static_mask | space.item_layer if state == State.LOOSE else 0
+	body.transform = t
+	root.body = body
+	space.body_parent.add_child(body)
+	root.visual = build_group_visual(root, ItemVisualsDefault.NORMAL)
+	if space.visuals_on_bodies():
+		body.add_child(root.visual)
+	else:
+		root.visual.set_meta(_FOLLOW_META, true)
+		space.visual_parent.add_child(root.visual)
+		root.visual.transform = t
+	body.reset_physics_interpolation()
+	if state == State.LOOSE:
+		loose_body_built.emit(root, body as RigidBody3D)
+
+
+func _kit_clear(root: ItemInstance) -> void:
+	if root.body != null and is_instance_valid(root.body):
+		root.body.queue_free()
+	if root.visual != null and is_instance_valid(root.visual) and root.visual.get_parent() != root.body:
+		root.visual.queue_free()
+	root.body = null
+	root.visual = null
