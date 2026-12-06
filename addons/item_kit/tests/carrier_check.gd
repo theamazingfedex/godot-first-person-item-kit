@@ -8,10 +8,16 @@ extends SceneTree
 ## - holding primary for a second and letting go throws it along the view,
 ##   charged (item_thrown fires);
 ## - place_mode shows a valid ghost on the floor, and primary places it there
-##   as a fixed item.
+##   as a fixed item;
+## - all of the above ran offline (every node its own authority: single-player
+##   is unchanged); then, with a multiplayer peer (ENet server, or the offline
+##   peer if it can't bind), a carrier whose authority is another peer ignores
+##   input (interact picks nothing up) and skips its per-step work (no prompt);
+##   given back to the local peer, the same input picks the item up.
 ## Negative controls: the clicked drop is much slower along the view than the
 ## throw; before place_mode no ghost is shown; interact with nothing in view
-## picks nothing up.
+## picks nothing up; the local-authority carrier does pick up and prompt, so
+## the remote one's silence isn't just nothing in view.
 ##   godot --headless --path <clean project> --script res://addons/item_kit/tests/carrier_check.gd
 
 var bad := 0
@@ -23,6 +29,7 @@ var _crate: ItemDefinition
 var _item: ItemInstance
 var _thrown := []
 var _press_frame := -1
+var _peer: ENetMultiplayerPeer
 
 
 func expect(ok: bool, what: String) -> void:
@@ -78,6 +85,32 @@ func _physics_process(_delta: float) -> bool:
 			"placed at the spot")
 		expect(_carrier.kit.ghost() == null and _carrier.held == null, "the ghost goes")
 	elif _frame == 133:
+		expect(_carrier.is_multiplayer_authority(), "offline, the carrier is its own authority")
+		_peer = ENetMultiplayerPeer.new()
+		if _peer.create_server(_free_port(), 2) == OK:
+			get_multiplayer().multiplayer_peer = _peer
+		else:
+			print("note: no ENet server could bind; using the offline peer")
+			_peer = null
+		_carrier.set_multiplayer_authority(get_multiplayer().get_unique_id() + 1)
+		expect(not _carrier.is_multiplayer_authority(), "authority is another peer")
+		_carrier.prompt = ""
+		_action("interact", true)
+		_action("interact", false)
+		expect(_carrier.held == null and _item.state == ItemInstance.State.FIXED,
+			"a carrier owned by another peer ignores interact")
+	elif _frame == 140:
+		expect(_carrier.prompt == "", "a carrier owned by another peer skips its per-step work")
+		_carrier.set_multiplayer_authority(get_multiplayer().get_unique_id())
+	elif _frame == 143:
+		expect(_carrier.prompt.begins_with("E: pick up"),
+			"negative control: given back to the local peer it prompts ('%s')" % _carrier.prompt)
+		_action("interact", true)
+		expect(_carrier.held == _item, "negative control: given back to the local peer, interact picks up")
+	elif _frame == 145:
+		if _peer != null:
+			_peer.close()
+		get_multiplayer().multiplayer_peer = OfflineMultiplayerPeer.new()
 		ItemVisualsDefault.clear_cache()
 		print("RESULT: ", "PASS" if bad == 0 else "FAIL (%d problems)" % bad)
 		for n in root.get_children():
@@ -130,6 +163,10 @@ func _setup() -> void:
 	packed.pack(model)
 	model.free()
 	_crate.scene = packed
+
+
+func _free_port() -> int:
+	return 30000 + randi() % 20000
 
 
 func _look(pitch_degrees: float) -> void:
