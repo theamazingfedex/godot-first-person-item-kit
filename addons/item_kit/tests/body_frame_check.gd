@@ -10,11 +10,13 @@ extends SceneTree
 ## - In a space whose body_parent is the car (car coordinates): fits() and
 ##   spot_for() check where the car really is, so a spot by a decoy box at the
 ##   same coordinates in the world is valid and the bump refuses its spot;
-##   place() puts the item on the car.
+##   place() puts the item on the car. ItemSpace.cast() there takes car
+##   coordinates and returns the hit's position and normal in them (ItemRay
+##   and spot_for() use it as it comes, with no second mapping).
 ## Negative controls: without a frame the rolled side is refused as "not a
 ## wall"; a provider that answers null leaves the floor's frame alone; the
 ## floor item's spot is unchanged by a provider; the root space (at the
-## origin) does see the decoy at those coordinates.
+## origin) does see the decoy at those coordinates, by fits() and by a ray.
 ##   godot --headless --path <clean project> --script res://addons/item_kit/tests/body_frame_check.gd
 
 const ROLL := deg_to_rad(25.0)
@@ -158,6 +160,57 @@ func _check_car_space() -> void:
 		"placed on the car where the spot said")
 	var other := _kit.spawn_held(_sign, _hand)
 	expect(not _kit.fits(other, car_space, spot.transform), "the placed sign is in the way of another")
+	_kit.remove(other)
+	_check_car_space_rays(car_space)
+
+
+## ItemSpace.cast() in the car's space: endpoints in car coordinates are cast
+## where the car really is, and hits come back in car coordinates.
+func _check_car_space_rays(car_space: ItemSpace) -> void:
+	# Beside the sign placed at (1, 0.75, 0), level with the decoy.
+	var from := Vector3(3, 0.75, -0.25)
+	var to := Vector3(0.5, 0.75, -0.25)
+	# Negative control: the same endpoints taken as world coordinates (what
+	# cast() did before mapping) hit the decoy box by the origin.
+	var unmapped := _kit.root_space.cast(from, to)
+	expect(not unmapped.is_empty() and unmapped.collider != _car,
+		"negative control: unmapped, those endpoints hit the decoy (%s)" % unmapped.get("collider"))
+	var hit := car_space.cast(from, to)
+	expect(not hit.is_empty() and hit.collider == _car and hit.space == car_space,
+		"a ray in the car's space hits the car (%s)" % hit.get("collider"))
+	if hit.is_empty():
+		return
+	expect((hit.position as Vector3).is_equal_approx(Vector3(1, 0.75, -0.25)),
+		"the hit position is in car coordinates (%s)" % hit.position)
+	expect((hit.normal as Vector3).is_equal_approx(Vector3.RIGHT), "the hit normal is in car coordinates (%s)" % hit.normal)
+	# The bump, sticking out of the side at car-local z = 1.5 (its face at x = 1.4).
+	var bump_hit := car_space.cast(Vector3(3, 0.75, 1.5), Vector3(0.5, 0.75, 1.5))
+	expect(not bump_hit.is_empty() and (bump_hit.position as Vector3).is_equal_approx(Vector3(1.4, 0.75, 1.5)),
+		"the bump is hit at its face in car coordinates (%s)" % bump_hit.get("position"))
+	# A ray that would hit the car if it were mapped twice (or not at all)
+	# misses: past the car's front, nothing.
+	expect(car_space.cast(Vector3(3, 0.75, 4), Vector3(-3, 0.75, 4)).is_empty(), "a ray past the car's front misses")
+	# Excludes and areas still apply to the mapped query.
+	var car_rid: Array[RID] = [_car.get_rid()]
+	var excluded := car_space.cast(from, to, car_rid)
+	expect(excluded.is_empty() or excluded.collider != _car, "the car excluded, the ray doesn't hit it")
+	# ItemRay and spot_for() take the hit as it comes (no second mapping): the
+	# spot sits on the car where the ray hit it.
+	# (Clear of the placed sign.)
+	var ray_hit := ItemRay.cast(_kit, car_space, Vector3(3, 0.75, -1), Vector3(0.5, 0.75, -1))
+	expect(ray_hit.get("collider") == _car and (ray_hit.get("position", Vector3.ZERO) as Vector3).is_equal_approx(
+		Vector3(1, 0.75, -1)) and is_equal_approx(float(ray_hit.get("distance", 0.0)), 2.0),
+		"ItemRay through the car's space hits the car's side in car coordinates (%s)" % ray_hit.get("position"))
+	if ray_hit.is_empty():
+		return
+	var sign := _kit.spawn_held(_sign, _hand)
+	var spot := _kit.spot_for(sign, ray_hit, Vector3.FORWARD, Vector3.UP)
+	expect(spot.valid and (spot.transform.origin as Vector3).is_equal_approx(Vector3(1, 0.75, -1))
+		and (spot.transform.basis.z as Vector3).is_equal_approx(Vector3.RIGHT),
+		"spot_for on a car-space ray hit: on the car's side, facing out (%s, %s)" % [spot.reason, spot.transform])
+	_kit.remove(sign)
+	# The root space (the kit at the origin) is untouched by the mapping.
+	expect(_kit.root_space.space_to_world() == Transform3D.IDENTITY, "the root space maps by identity")
 
 
 func _finish() -> void:

@@ -85,8 +85,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     space coordinates, null = no opinion), else identity; `spot_for` maps normal/forward/up/pos/grid_origin into that
     frame for `surface_ok`, `placement_basis`, `snap_position`, then back (identity = old results exactly). `fits(item,
     space, t)`: `t` is space-local, queried at `space.body_parent.global_transform * t` (identity for the root space).
-    Note `ItemSpace.cast()` still passes its points to the world unmapped (spaces whose body_parent is moved need an
-    override for rays).
+    `ItemSpace.cast()` maps the same way (below), so its hits feed `spot_for` as they come; a hit's `frame` and
+    provider answers are in those space coordinates too.
     `show_ghost(item, t, valid, space)` / `hide_ghost()` / `ghost()`.
   - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
     the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
@@ -109,7 +109,13 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   `id`, `body_parent` (in that world; its coordinates are the space's), `visual_parent` (in the drawn scene),
   `static_mask`, `item_layer`, `interact_mask`. Overridable: `cast(from, to, exclude, mask, areas := false)` (a
   space whose rays also see things kept elsewhere; `areas` sets `collide_with_areas`; an override must keep this
-  exact 5-argument signature), `frame()`, `frame_point_velocity()`. `space_state()` returns null outside the tree.
+  exact 5-argument signature). `cast()` takes space coordinates, queries the world at `space_to_world() * from/to`
+  (`body_parent.global_transform`; identity outside the tree) and returns `position` (affine inverse) and `normal`
+  (basis transposed, normalized) in space coordinates via `hit_in_space(hit, xf)`; an exactly identity transform
+  (the root space, the kit at the origin) leaves the hit untouched. Callers (`ItemRay`, `ItemCarrier`, `spot_for`,
+  passages) never map hits themselves. An override that builds its own query should use those two helpers, and one
+  that calls `super.cast()` must not map again. Also overridable: `frame()`, `frame_point_velocity()`.
+  `space_state()` returns null outside the tree.
 - **`ItemPassage`** (the one portal/opening interface): `crossing(space, from, to, max_t, entered)` →
   `{t, space, through}` (0 < t ≤ max_t; `through` maps this side's coordinates to the far side's; **ignore the opening
   in `entered`**, the crossing that brought the ray here, so float error can't re-cross it); `extra_hit(kit, space,
@@ -196,7 +202,8 @@ fails it. **Every check has negative controls** (an input it must reject). Witho
 on any error/warning mentioning portals or travelers (the guard that IP stays optional). Run the bridge check against
 both a current IP and an older one (fallbacks). Checks: `settings`, `data`, `placement_math`, `carry_math`,
 `runtime` (verbs, spots, rules, groups, a second World3D, rays through a test passage), `body_frame` (spots and
-`fits()` on a translated, 25°-rolled RigidBody3D, in the root space and in a space on the body), `carrier` (input-driven;
+`fits()` and `ItemSpace.cast()` on a translated, 25°-rolled RigidBody3D, in the root space and in a space on the
+body), `carrier` (input-driven;
 ignores input and per-step work when another peer has authority, under an ENet server peer),
 `mount` (mount/spawn_mounted, take back, carrier lets go, groups),
 `portal_bridge`, `demo`.

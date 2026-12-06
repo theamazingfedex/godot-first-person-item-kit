@@ -44,18 +44,47 @@ func space_state() -> PhysicsDirectSpaceState3D:
 ## The first thing between two points in this space (its coordinates), as
 ## a physics hit dictionary with `space` set; {} for nothing. `mask` -1 uses
 ## interact_mask. `areas` true lets the ray hit Area3Ds too (bodies only by
-## default). Override for a space whose rays should also find things kept in
-## another physics world (keep this signature, `areas` included).
+## default). The ray is cast in the world at body_parent's global transform
+## of the points, and the hit's `position` and `normal` come back in this
+## space's coordinates (nothing to map for the root space, at the origin).
+## Override for a space whose rays should also find things kept in another
+## physics world (keep this signature, `areas` included; space_to_world() /
+## hit_in_space() do the mapping).
 func cast(from: Vector3, to: Vector3, exclude: Array[RID] = [], mask := -1, areas := false) -> Dictionary:
 	var state := space_state()
 	if from.is_equal_approx(to) or state == null:
 		return {}
-	var query := PhysicsRayQueryParameters3D.create(from, to, interact_mask if mask < 0 else mask)
+	var xf := space_to_world()
+	var query := PhysicsRayQueryParameters3D.create(xf * from, xf * to, interact_mask if mask < 0 else mask)
 	query.exclude = exclude
 	query.collide_with_areas = areas
-	var hit := state.intersect_ray(query)
+	var hit := hit_in_space(state.intersect_ray(query), xf)
 	if not hit.is_empty():
 		hit.space = self
+	return hit
+
+
+## The map from this space's coordinates to its world's: body_parent's
+## global transform (identity for the root space, whose body_parent, the
+## kit, sits at the origin; identity while it isn't in the tree).
+func space_to_world() -> Transform3D:
+	if not is_instance_valid(body_parent) or not body_parent.is_inside_tree():
+		return Transform3D.IDENTITY
+	return body_parent.global_transform
+
+
+## `hit` (a physics hit dictionary in world coordinates) with its `position`
+## and `normal` mapped into this space's coordinates by the inverse of `xf`
+## (space_to_world()). Other keys are kept; an identity `xf` returns it as it is.
+func hit_in_space(hit: Dictionary, xf: Transform3D) -> Dictionary:
+	if hit.is_empty() or xf == Transform3D.IDENTITY:
+		return hit
+	if hit.has("position"):
+		hit.position = xf.affine_inverse() * (hit.position as Vector3)
+	if hit.has("normal"):
+		# Normals go by the inverse transpose of the point map: of xf's
+		# inverse, that's xf's basis transposed (right under scale too).
+		hit.normal = (xf.basis.transposed() * (hit.normal as Vector3)).normalized()
 	return hit
 
 

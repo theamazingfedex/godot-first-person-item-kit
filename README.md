@@ -109,7 +109,7 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); signal `prompt_changed`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
-| `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. Overriding `cast(from, to, exclude, mask, areas)`? Keep that signature and honour `areas` (`collide_with_areas`) |
+| `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
 | `ItemCarryMath`, `PlacementMath` (static) | The pure maths: hold point, keeping drops clear of the body, swing and throw velocity, tap vs hold; surfaces, orientation, grid snapping |
 
@@ -144,7 +144,10 @@ kit.add_frame_provider(func(hit: Dictionary) -> Variant:
 
 An `ItemSpace` whose `body_parent` is the vehicle body works in the vehicle's own coordinates: `fits()` maps them
 through `body_parent.global_transform`, so the overlap test happens where the vehicle really is, and `place()` puts
-items on it. Its axes are already the vehicle's, so it needs no frame. (The root space is the kit at the origin,
+items on it. `ItemSpace.cast()` does the same for rays: `from` / `to` are vehicle coordinates, the ray is cast where
+the vehicle really is, and the hit's `position` / `normal` come back in vehicle coordinates, ready for `spot_for()`
+(an `ItemRay` or `carrier.gaze()` in that space works the same way). Its axes are already the vehicle's, so it needs
+no frame. (The root space is the kit at the origin,
 unrotated, so nothing changes there.)
 
 ## Impossible Portals
