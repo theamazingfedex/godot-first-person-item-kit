@@ -227,6 +227,9 @@ func take_off(item: ItemInstance) -> bool:
 func set_removing(on: bool) -> void:
 	var now := on and held == null and can_use_hands()
 	_cancel_removal()
+	if now and placing:
+		# Its item went without the hand letting go: no ghost left behind.
+		set_placing(false)
 	if now != removing:
 		removing = now
 		removal_mode_changed.emit(now)
