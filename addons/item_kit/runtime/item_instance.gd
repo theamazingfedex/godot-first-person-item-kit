@@ -56,3 +56,9 @@ func _init(p_definition: ItemDefinition = null) -> void:
 ## Its id (its definition's).
 func id() -> String:
 	return definition.id
+
+
+## Whether its definition has this tag (see ItemDefinition.tags); false
+## without a definition.
+func has_tag(tag: StringName) -> bool:
+	return definition != null and definition.has_tag(tag)

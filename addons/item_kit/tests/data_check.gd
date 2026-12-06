@@ -3,12 +3,15 @@ extends SceneTree
 ## folders in item_kit/catalog/roots (sub-folders too), the first of two
 ## items with one id wins (by path), definitions without a model are
 ## skipped, ".remap" names (an exported game) are read as the resource,
-## register()/unregister() and id_override; ItemMarkers come back from
-## marker(); the default visual builder strips bodies and collision but keeps
-## meshes, tints the bad ghost, and a project's builder_script replaces it.
+## register()/unregister() and id_override; tags (has_tag, has_any_tag,
+## ItemInstance.has_tag; old .tres files load with none); ItemMarkers come
+## back from marker(); the default visual builder strips bodies and
+## collision but keeps meshes, tints the bad ghost, and a project's
+## builder_script replaces it.
 ## Negative controls: with only the second folder the duplicate comes from
 ## there; the raw model does have bodies (so stripping is really tested); a
-## second register() of one id is refused.
+## second register() of one id is refused; missing, wrong-case and empty
+## tag queries are false.
 ##   godot --headless --path <clean project> --script res://addons/item_kit/tests/data_check.gd
 
 const DIR := "user://item_kit_data_check"
@@ -65,6 +68,9 @@ func _initialize() -> void:
 	expect(not ItemCatalog.register(code), "negative control: the same id twice is refused")
 	expect(ItemCatalog.unregister("made_in_code") and ItemCatalog.get_item("made_in_code") == null, "unregister")
 
+	# Tags.
+	_check_tags(model)
+
 	# Markers.
 	var def: ItemDefinition = ItemCatalog.get_item("cone")
 	var handle := def.marker(&"handle")
@@ -103,6 +109,38 @@ func _initialize() -> void:
 	_clean(DIR)
 	print("RESULT: ", "PASS" if bad == 0 else "FAIL (%d problems)" % bad)
 	quit(1 if bad > 0 else 0)
+
+
+# tags, has_tag(), has_any_tag(), ItemInstance.has_tag(); a .tres written
+# before tags existed loads with none; tags survive a save and load.
+func _check_tags(model: PackedScene) -> void:
+	var old_path := DIR + "/old_format.tres"
+	var f := FileAccess.open(old_path, FileAccess.WRITE)
+	f.store_string("[gd_resource type=\"Resource\" script_class=\"ItemDefinition\" format=3]\n\n"
+		+ "[ext_resource type=\"Script\" path=\"res://addons/item_kit/data/item_definition.gd\" id=\"1\"]\n\n"
+		+ "[resource]\nscript = ExtResource(\"1\")\ndisplay_name = \"old\"\nmass = 3.0\n")
+	f.close()
+	var old := ResourceLoader.load(old_path, "", ResourceLoader.CACHE_MODE_IGNORE) as ItemDefinition
+	expect(old != null and old.display_name == "old" and old.mass == 3.0, "a .tres without tags loads")
+	expect(old != null and old.tags.is_empty() and not old.has_tag(&"wheel"), "a .tres without tags has none")
+
+	var wheel := ItemDefinition.new()
+	wheel.scene = model
+	wheel.tags = [&"wheel", &"rubber"]
+	ResourceSaver.save(wheel, DIR + "/wheel.tres")
+	var loaded := ResourceLoader.load(DIR + "/wheel.tres", "", ResourceLoader.CACHE_MODE_IGNORE) as ItemDefinition
+	expect(loaded != null and loaded.tags == [&"wheel", &"rubber"], "tags survive save and load")
+
+	expect(wheel.has_tag(&"wheel") and wheel.has_tag(&"rubber"), "has_tag")
+	expect(not wheel.has_tag(&"roof_rack"), "negative control: has_tag of a missing tag")
+	expect(not wheel.has_tag(&"Wheel"), "negative control: tags are case-sensitive")
+	expect(wheel.has_any_tag([&"roof_rack", &"wheel"] as Array[StringName]), "has_any_tag with one match")
+	expect(not wheel.has_any_tag([&"roof_rack", &"seat"] as Array[StringName]), "negative control: has_any_tag, no match")
+	expect(not wheel.has_any_tag([] as Array[StringName]), "negative control: has_any_tag of nothing")
+
+	expect(ItemInstance.new(wheel).has_tag(&"wheel"), "ItemInstance.has_tag asks its definition")
+	expect(not ItemInstance.new(wheel).has_tag(&"seat"), "negative control: ItemInstance.has_tag of a missing tag")
+	expect(not ItemInstance.new().has_tag(&"wheel"), "ItemInstance.has_tag without a definition is false")
 
 
 # A model: a mesh, and a body with a box shape and a second mesh, and a

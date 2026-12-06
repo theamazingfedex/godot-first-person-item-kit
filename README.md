@@ -5,7 +5,8 @@ in one or more physics spaces, and through portals when
 [Impossible Portals](https://github.com/theamazingfedex/gothrough-godot) is in the project.
 
 - Items are `ItemDefinition` resources (`.tres`): a name, a model scene, mass, which surfaces they go on,
-  traits and an optional procedural generator. The catalog finds them by folder; nothing is registered in code.
+  traits, plain `tags` (`&"wheel"`, `&"roof_rack"`) other add-ons can match without knowing the kit, and an optional
+  procedural generator. The catalog finds them by folder; nothing is registered in code.
 - One node on your player (`ItemCarrier`) gives pick up, drop, throw (hold to charge) and placement with a
   preview, turning, a snap grid and placement rules.
 - With Impossible Portals: loose items are travelers (they fall and fly through portals), and gazes, drops,
@@ -94,12 +95,12 @@ Each setting holds an action **name**: point it at your own action to rebind.
 
 | Class | What it is |
 |---|---|
-| `ItemDefinition` (Resource) | A kind of item: `display_name`, `category`, `scene` or `generator`, `attach` (FLOOR/WALL/CEILING), `mass`, `traits`, `also_on_walls`, `id_override`. `id`, `collision_shapes()`, `corners()`, `radius()`, `marker(kind)`, `build_visual(look)`, `variant(values)`, `roll_values(seed)` |
+| `ItemDefinition` (Resource) | A kind of item: `display_name`, `category`, `scene` or `generator`, `attach` (FLOOR/WALL/CEILING), `mass`, `traits`, `tags`, `also_on_walls`, `id_override`. `id`, `has_tag(tag)`, `has_any_tag(tags)`, `collision_shapes()`, `corners()`, `radius()`, `marker(kind)`, `build_visual(look)`, `variant(values)`, `roll_values(seed)` |
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
 | `ItemKit` (Node3D) | `spawn`, `spawn_held`, `pick_up`, `drop`, **`throw`**, `place`, `spot_for`, `fits`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed` |
-| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD), `space`, `body`, `visual`, `data` (yours, kept across rebuilds) |
+| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze()`; signal `prompt_changed`. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
 | `ItemRay` (static) | `cast`/`trace` through passages |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D` |
