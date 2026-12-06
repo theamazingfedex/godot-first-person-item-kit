@@ -59,7 +59,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 
 - **`ItemInstance`** (RefCounted): `definition`, `has_tag(tag)`, `state` (`LOOSE` RigidBody3D, `FIXED`
   StaticBody3D, `HELD` visual under a hand, `ATTACHED` member of another group, `MOUNTED` host-defined), `space`, `body`, `visual`, `carrier`
-  (hand), `data` (host state kept across rebuilds), groups: `parent`, `rel`, `children`. **Nodes are rebuilt on every
+  (hand), `host` (owner while MOUNTED: given to `mount`/`spawn_mounted`; `_set_group_state` clears it for any
+  non-MOUNTED state, `remove()` clears it), `data` (host state kept across rebuilds), groups: `parent`, `rel`, `children`. **Nodes are rebuilt on every
   state change: keep the ItemInstance, never the nodes.**
 - **Groups:** an item placed on a FIXED item attaches to it. The root owns one body (every member's shapes, each shape
   tagged with meta `item` = its member; total mass) and one visual. Picking up a member detaches it (with what's on it)
@@ -68,9 +69,9 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   scene **deferred** (spawned bodies wait in it until it enters the tree; queries return nothing until then). Its
   `root_space` is the scene's World3D with bodies as the kit's children (put the kit at the origin, unrotated).
   - Verbs: `spawn(kind, t, space=null, fixed=false)`, `spawn_held(kind, hand)`,
-    `spawn_mounted(kind, space=null, values={})`, `pick_up(item, hand)`, `mount(item, space=null)`,
+    `spawn_mounted(kind, space=null, values={}, host=null)`, `pick_up(item, hand)`, `mount(item, space=null, host=null)`,
     `drop(item, t, velocity, space, spin)`, `throw(...)` (= drop + `item_thrown`), `place(item, spot)` (attaches if
-    `spot.parent`), `attach`, `detach`, `remove`, `move_to_space(item, space, t, velocity, spin)`.
+    `spot.parent`; hands to `spot.host` if set), `attach`, `detach`, `remove`, `move_to_space(item, space, t, velocity, spin)`.
   - MOUNTED: `mount()` detaches/clears the group (frees body + visual), sets `MOUNTED` + `space` (members ATTACHED),
     keeps it in `items`, and makes the `ItemCarrier` holding it (found by walking up from the hand,
     `_kit_carrier_holding`) drop `held` and `set_placing(false)`. **The kit builds no nodes for MOUNTED** (the host
@@ -87,6 +88,16 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     space, t)`: `t` is space-local, queried at `space.body_parent.global_transform * t` (identity for the root space).
     `ItemSpace.cast()` maps the same way (below), so its hits feed `spot_for` as they come; a hit's `frame` and
     provider answers are in those space coordinates too.
+  - Placement hosts (#15): `add_placement_host(host)` / `remove_placement_host` / `placement_hosts()`. A host is a
+    Node3D body or an object with `placement_body() -> Node3D` (`placement_host_body(host)`). `placement_host_for(hit)`
+    (overridable) walks up from the collider (`collider` or `collider_id`) to the nearest registered body. In
+    `spot_for`, only when the spot has no `parent` (a FIXED item wins): `spot.host`, `spot.local_transform` =
+    `host_body.global_transform⁻¹ * space.space_to_world() * spot.transform` (right in any space: cast hits come back in space coordinates); every spot also has `host`
+    (null) and `hit`. Reasons: ... rules, then `host.accepts_placement(item, hit)` (optional method; non-String = ok).
+    `surface_frame` falls back to the host body's basis (in hit-space coordinates) after `hit.frame` and providers.
+    `place()` with `spot.host`: `host.place_item(item, spot)`; true → `item_placed`; false → nothing changes.
+    `ItemCarrier.place_held()` decides success by the item's state (still HELD in its hand → `held` restored, still
+    placing, returns false). Removal (#16) will add `can_remove(item)` / `remove_item(item)` on the same hosts.
     `show_ghost(item, t, valid, space)` / `hide_ghost()` / `ghost()`.
   - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
     the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
@@ -205,7 +216,9 @@ both a current IP and an older one (fallbacks). Checks: `settings`, `data`, `pla
 `fits()` and `ItemSpace.cast()` on a translated, 25°-rolled RigidBody3D, in the root space and in a space on the
 body), `carrier` (input-driven;
 ignores input and per-step work when another peer has authority, under an ENet server peer),
-`mount` (mount/spawn_mounted, take back, carrier lets go, groups),
+`mount` (mount/spawn_mounted, take back, carrier lets go, groups), `placement_host` (hosts on a moving, rolled
+RigidBody3D via carrier input: no host unchanged and left behind, rule then host refusal, refused hand-over kept,
+R/wheel/G, rides the body, host recorded/cleared),
 `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)

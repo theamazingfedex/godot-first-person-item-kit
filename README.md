@@ -105,21 +105,22 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
-| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); signal `prompt_changed`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
 | `ItemCarryMath`, `PlacementMath` (static) | The pure maths: hold point, keeping drops clear of the body, swing and throw velocity, tap vs hold; surfaces, orientation, grid snapping |
 
-**Mounted items.** `kit.mount(item, space)` fixes an item to a moving part of something your game owns (a vehicle's
+**Mounted items.** `kit.mount(item, space, host = null)` fixes an item to a moving part of something your game owns (a vehicle's
 door, a cart): it takes it from the hand (the carrier lets go), from what it was attached to, or from the world, frees
 the kit's body and visual, and keeps it in `kit.items` as `MOUNTED` in `space` (default: the root space). The kit builds
 **no** nodes for a mounted item: build your own (on `item_mounted`) and keep your state in `item.data`.
-`kit.spawn_mounted(kind, space, values)` makes one straight into `MOUNTED` with no body first (editor-placed parts, save
-loads; emits `item_spawned` then `item_mounted`). `carrier.take(item)` / `kit.pick_up(item, hand)` take it back into
-the hand; free your own nodes for it then (on `item_picked_up`).
+`kit.spawn_mounted(kind, space, values, host = null)` makes one straight into `MOUNTED` with no body first
+(editor-placed parts, save loads; emits `item_spawned` then `item_mounted`). The optional `host` (who owns it, e.g. a
+placement host, below) is kept in `item.host` and cleared when the item leaves `MOUNTED`. `carrier.take(item)` /
+`kit.pick_up(item, hand)` take it back into the hand; free your own nodes for it then (on `item_picked_up`).
 
 **Placement rules.** `kit.add_rule(func(ctx) -> String: ...)`: return why `ctx.spot` is refused, or `""`. `ctx` has
 `item`, `spot` (`transform`, `normal`, `space`), `space` and `hit`. Built in: the item's surface kind, not on a loose
@@ -149,6 +150,40 @@ the vehicle really is, and the hit's `position` / `normal` come back in vehicle 
 (an `ItemRay` or `carrier.gaze()` in that space works the same way). Its axes are already the vehicle's, so it needs
 no frame. (The root space is the kit at the origin,
 unrotated, so nothing changes there.)
+
+**Placement hosts (placing onto moving bodies).** `place()` fixes an item in the world, so on a moving vehicle it would
+be left behind. Register the vehicle as a placement host and it takes the items placed on it instead, with the kit's own
+placement mode unchanged (ghost, R turn, wheel distance, G grid, cancel):
+
+```gdscript
+kit.add_placement_host(host) # remove_placement_host(host) to stop
+
+# The host: the body itself (a Node3D), or any object naming it with placement_body().
+func placement_body() -> Node3D:
+	return vehicle_body
+
+# Optional: "" accepts, anything else refuses (shown as the prompt, with a red ghost).
+func accepts_placement(item: ItemInstance, hit: Dictionary) -> String:
+	return "" if item.definition.mass < 50.0 else "Too heavy for the rack"
+
+# Take the item; false leaves it in the hand.
+func place_item(item: ItemInstance, spot: Dictionary) -> bool:
+	kit.mount(item, spot.space, self)
+	var node := ItemKit.build_group_visual(item, ItemVisualsDefault.NORMAL) # plus shapes, if it should collide
+	node.transform = spot.local_transform # in vehicle_body's frame
+	vehicle_body.add_child(node)
+	item.data.node = node
+	return true
+```
+
+`spot_for()` finds the host from the hit's collider, walking up the tree to the nearest registered host body (override
+`placement_host_for(hit)` to resolve hosts another way), and records `spot.host`, `spot.local_transform` (the spot in
+the host body's frame) and `spot.hit` (the hit, with its collider and shape, so a host can find a sub-host such as a
+roof rack whose shapes are merged into the vehicle body). Rules (`add_rule`) run first, then the host's
+`accepts_placement()`. Unless the hit or a frame provider gives a frame, the host body's basis is the frame, so the
+surface test and the grid follow a tilted vehicle. A spot on a fixed item still attaches to that item (no host). With
+no host registered nothing changes. Hosts may later also answer `can_remove(item) -> String` and
+`remove_item(item) -> bool` for items they own (`item.host`); the kit doesn't ask yet.
 
 ## Impossible Portals
 
@@ -204,6 +239,7 @@ error or warning mentioning portals or travelers.
 | `placement_math_check` | Surfaces, orientation, grid direction, snapping |
 | `carry_math_check` | Hold point, clear of body, swing and throw, tap vs hold |
 | `runtime_check` | Spawn, pick up, drop, throw, place; spots and rules; a second `World3D` space; rays through a passage |
+| `placement_host_check` | Placement hosts on a moving, tilted `RigidBody3D` through the carrier's controls: no host unchanged (and left behind), rules then host refusals, a refused hand-over kept in the hand, turn/wheel/grid, the item riding the body; a host body inside a moved, turned space (`ItemSpace.cast()` hits); `mount`/`spawn_mounted` host |
 | `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events; with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
 | `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |
 | `demo_check` | The demo scene |

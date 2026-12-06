@@ -18,6 +18,9 @@ extends Node3D
 ##   space, hit.
 ## - add_passage(passage): an opening rays and drops go through (see
 ##   ItemPassage). The Impossible Portals bridge adds one for its portals.
+## - add_placement_host(host): a body (a vehicle) that takes items placed on
+##   it instead of the kit fixing them in the world, so they ride it (see
+##   add_placement_host()).
 ## - the signals, e.g. loose_body_built to add something to every loose
 ##   item's body (the portals bridge adds a Traveler).
 ## - a subclass, for a game whose items do more (gd-playground's
@@ -74,6 +77,7 @@ var _group_info := {}
 var _rid_providers: Array[Callable] = []
 var _space_state_providers: Array[Callable] = []
 var _frame_providers: Array[Callable] = []
+var _placement_hosts: Array[Object] = []
 var _ghost: Node3D
 var _ghost_key := []
 
@@ -126,6 +130,65 @@ func add_passage(passage: ItemPassage) -> void:
 ## Removes a passage.
 func remove_passage(passage: ItemPassage) -> void:
 	passages.erase(passage)
+
+
+## Adds a placement host: something that takes items placed on it (a moving
+## vehicle, a cart, a roof rack) instead of the kit fixing them in the world.
+## Placement mode works on it as anywhere else (ghost, turn, distance, grid,
+## cancel); a spot on it (see spot_for()) names it as `spot.host`, and
+## place() hands the item to it. A host is the body itself (a Node3D whose
+## shapes, or its descendants' shapes, are hit) or any object with
+## `placement_body() -> Node3D` naming that body. It answers:
+## - `accepts_placement(item: ItemInstance, hit: Dictionary) -> String`
+##   (optional): "" to accept, else why not (shown as the prompt, with a red
+##   ghost). Runs after the kit's own checks and the rules (add_rule()).
+## - `place_item(item: ItemInstance, spot: Dictionary) -> bool`: takes the
+##   item, typically `kit.mount(item, space, self)` and nodes of its own at
+##   `spot.local_transform` under its body; true if it did. False leaves the
+##   item where it was (in the hand).
+## Later (removal), a host may also answer `can_remove(item) -> String` and
+## `remove_item(item) -> bool` for items it owns (ItemInstance.host).
+func add_placement_host(host: Object) -> void:
+	if host != null and host not in _placement_hosts:
+		_placement_hosts.append(host)
+
+
+## Removes a placement host. Items it already took stay where they are.
+func remove_placement_host(host: Object) -> void:
+	_placement_hosts.erase(host)
+
+
+## The registered placement hosts.
+func placement_hosts() -> Array[Object]:
+	return _placement_hosts.duplicate()
+
+
+## The body a placement host stands for: `host.placement_body()` if it has
+## one, else the host itself (null if it isn't a Node3D).
+func placement_host_body(host: Object) -> Node3D:
+	if host == null or not is_instance_valid(host):
+		return null
+	if host.has_method(&"placement_body"):
+		return host.call(&"placement_body") as Node3D
+	return host as Node3D
+
+
+## The placement host a hit is on, or null: the registered host whose body
+## is the hit collider or one of its ancestors (the nearest wins). Override
+## to resolve hosts another way.
+func placement_host_for(hit: Dictionary) -> Object:
+	if _placement_hosts.is_empty() or hit.is_empty():
+		return null
+	var collider: Object = hit.get("collider")
+	if collider == null and hit.has("collider_id"):
+		collider = instance_from_id(hit.collider_id)
+	var n := collider as Node
+	while n != null:
+		for host in _placement_hosts:
+			if is_instance_valid(host) and placement_host_body(host) == n:
+				return host
+		n = n.get_parent()
+	return null
 
 
 ## Adds a source of the RIDs that stand for a body in queries:
@@ -203,8 +266,9 @@ func spawn_held(kind: Variant, hand: Node3D) -> ItemInstance:
 ## Makes an item of a kind straight into MOUNTED in `space` (default: the
 ## root space), with these per-copy values (see ItemDefinition.variant()),
 ## without building a body first: for parts placed in an editor and for save
-## loads. The game builds its nodes. Null if there's no such kind.
-func spawn_mounted(kind: Variant, space: ItemSpace = null, values := {}) -> ItemInstance:
+## loads. The game builds its nodes. `host` (optional) is who owns it, kept
+## in ItemInstance.host. Null if there's no such kind.
+func spawn_mounted(kind: Variant, space: ItemSpace = null, values := {}, host: Object = null) -> ItemInstance:
 	var def := _definition(kind)
 	if def == null:
 		push_warning("ItemKit: no item kind %s" % str(kind))
@@ -212,6 +276,7 @@ func spawn_mounted(kind: Variant, space: ItemSpace = null, values := {}) -> Item
 	var item := ItemInstance.new(def.variant(values) if not values.is_empty() else def)
 	items.append(item)
 	_set_group_state(item, State.MOUNTED, space if space != null else root_space)
+	item.host = host
 	item_spawned.emit(item)
 	item_mounted.emit(item)
 	return item
@@ -225,6 +290,7 @@ func remove(item: ItemInstance) -> void:
 		_kit_clear(item)
 	for entry in members(item):
 		items.erase(entry[0])
+		(entry[0] as ItemInstance).host = null
 	item_removed.emit(item)
 
 
@@ -260,8 +326,16 @@ func throw(item: ItemInstance, t: Transform3D, velocity: Vector3, space: ItemSpa
 
 
 ## Fixes a group in place at a spot from spot_for() (it must be valid): on its
-## own, or attached to the fixed item the spot is on.
+## own, or attached to the fixed item the spot is on. On a placement host
+## (`spot.host`), the host's place_item(item, spot) takes it instead; if it
+## refuses, the item is left as it was (in the hand) and item_placed doesn't
+## fire.
 func place(item: ItemInstance, spot: Dictionary) -> void:
+	var host: Object = spot.get("host")
+	if host != null:
+		if is_instance_valid(host) and host.has_method(&"place_item") and host.call(&"place_item", item, spot):
+			item_placed.emit(item)
+		return
 	var on: ItemInstance = spot.get("parent")
 	if on != null:
 		attach(item, on, spot.transform)
@@ -275,8 +349,9 @@ func place(item: ItemInstance, spot: Dictionary) -> void:
 ## the world. It stays in `items`, but the kit frees its body and visual and
 ## builds none: the game owns its nodes (and keeps what it needs in `data`).
 ## The carrier holding it lets go of it. pick_up() / ItemCarrier.take() take
-## it back.
-func mount(item: ItemInstance, space: ItemSpace = null) -> void:
+## it back. `host` (optional) is who owns it now (a placement host), kept in
+## ItemInstance.host until it leaves MOUNTED.
+func mount(item: ItemInstance, space: ItemSpace = null, host: Object = null) -> void:
 	var holder := _kit_carrier_holding(item)
 	if item.parent != null:
 		detach(item)
@@ -284,6 +359,7 @@ func mount(item: ItemInstance, space: ItemSpace = null) -> void:
 		_kit_clear(item)
 	forget_group(item)
 	_set_group_state(item, State.MOUNTED, space if space != null else root_space)
+	item.host = host
 	if holder != null:
 		holder.held = null
 		holder.set_placing(false)
@@ -325,14 +401,20 @@ func detach(item: ItemInstance) -> void:
 # --- Placement ---------------------------------------------------------------------
 
 ## Where `item` would go against the surface of a hit from ItemRay.cast():
-## {transform, normal, space, through, parent, valid, reason}. `forward` and
+## {transform, normal, space, through, parent, host, hit, valid, reason}
+## (plus local_transform on a host). `forward` and
 ## `up_hint` are the viewer's, in the coordinates the ray started in (the
 ## hit's `through` maps them across passages); `turn` turns it about the
 ## surface's normal; `grid` > 0 snaps it to a grid of that size from
 ## `grid_origin` (in the hit's space). On a fixed item, `parent` is that item
-## (placing attaches to it). Which way is up, for the surface test and the
-## item's orientation, comes from surface_frame(hit): the space's +Y unless
-## the hit or a frame provider gives a body's frame (a tilted vehicle).
+## (placing attaches to it). Otherwise, on a placement host's body (see
+## add_placement_host()), `host` is that host and `local_transform` the
+## spot in its body's frame (`transform` stays in the space's coordinates);
+## the host's accepts_placement() runs after the rules. `hit` is the hit
+## given (a host may look at its collider and shape). Which way is up, for
+## the surface test and the item's orientation, comes from
+## surface_frame(hit): the space's +Y unless the hit, a frame provider or a
+## placement host gives a body's frame (a tilted vehicle).
 func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Vector3, turn := 0.0,
 		grid := 0.0, grid_origin := Vector3.ZERO) -> Dictionary:
 	var def := item.definition
@@ -351,10 +433,17 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 	if grid > 0.0:
 		pos = frame * _PlacementMath.snap_position(def, basis_f, to_frame * pos, n_f, to_frame * grid_origin, grid)
 	var spot := {transform = Transform3D(frame * basis_f, pos), normal = n, space = space, through = through,
-		parent = null, valid = false, reason = ""}
+		parent = null, host = null, hit = hit, valid = false, reason = ""}
 	var under := item_from_hit(hit)
 	if under != null and root_of(under).state == State.FIXED:
 		spot.parent = under
+	else:
+		var host := placement_host_for(hit)
+		var host_body := placement_host_body(host)
+		if host_body != null:
+			spot.host = host
+			var to_world := space.space_to_world() * (spot.transform as Transform3D)
+			spot.local_transform = host_body.global_transform.affine_inverse() * to_world
 	if not _PlacementMath.surface_ok(def, n_f):
 		spot.reason = "It goes on %s" % _PlacementMath.surface_name(def)
 	elif under != null and root_of(under).state == State.LOOSE:
@@ -368,6 +457,9 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 			if not reason.is_empty():
 				spot.reason = reason
 				break
+		if spot.reason.is_empty() and spot.host != null and spot.host.has_method(&"accepts_placement"):
+			var why: Variant = spot.host.call(&"accepts_placement", item, hit)
+			spot.reason = why if why is String else ""
 	spot.valid = spot.reason.is_empty()
 	return spot
 
@@ -376,8 +468,10 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 ## space coordinates whose +Y is "up" for the surface test and the item's
 ## orientation (and whose axes the grid follows): `hit.frame` (a Basis) when
 ## the hit has one, else the first answer of a frame provider, else the
-## identity (the space's own axes, whose +Y is up). A moving or tilted body
-## (a vehicle) gives its own basis, so walls stay walls when it rolls.
+## basis of the placement host's body the hit is on (not on a fixed item),
+## else the identity (the space's own axes, whose +Y is up). A moving or
+## tilted body (a vehicle) gives its own basis, so walls stay walls when it
+## rolls.
 func surface_frame(hit: Dictionary) -> Basis:
 	var frame: Variant = hit.get("frame")
 	if not frame is Basis:
@@ -385,6 +479,13 @@ func surface_frame(hit: Dictionary) -> Basis:
 			frame = provider.call(hit)
 			if frame is Basis:
 				break
+	if not frame is Basis and not _placement_hosts.is_empty():
+		var under := item_from_hit(hit)
+		if under == null or root_of(under).state != State.FIXED:
+			var body := placement_host_body(placement_host_for(hit))
+			if body != null:
+				var space: ItemSpace = hit.get("space", root_space)
+				frame = space.space_to_world().basis.inverse() * body.global_basis
 	if not frame is Basis:
 		return Basis.IDENTITY
 	return (frame as Basis).orthonormalized()
@@ -665,6 +766,8 @@ func _set_group_state(root: ItemInstance, state: State, space: ItemSpace) -> voi
 		var m: ItemInstance = entry[0]
 		m.state = State.ATTACHED if m != root else state
 		m.space = space
+		if m.state != State.MOUNTED:
+			m.host = null
 	root.carrier = null
 
 
