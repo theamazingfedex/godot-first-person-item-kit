@@ -3,15 +3,18 @@ extends SceneTree
 ## folders in item_kit/catalog/roots (sub-folders too), the first of two
 ## items with one id wins (by path), definitions without a model are
 ## skipped, ".remap" names (an exported game) are read as the resource,
-## register()/unregister() and id_override; tags (has_tag, has_any_tag,
+## register()/unregister() and id_override, registered items kept across
+## reload() (and winning over a file of the same id found later); tags (has_tag, has_any_tag,
 ## ItemInstance.has_tag; old .tres files load with none); ItemMarkers come
 ## back from marker(); the default visual builder strips bodies and
 ## collision but keeps meshes, tints the bad ghost, and a project's
 ## builder_script replaces it.
 ## Negative controls: with only the second folder the duplicate comes from
 ## there; the raw model does have bodies (so stripping is really tested); a
-## second register() of one id is refused; missing, wrong-case and empty
-## tag queries are false.
+## second register() of one id is refused; an unregister()ed or clear()ed
+## registered item doesn't come back on reload(), while an unregistered found
+## item does (reload really rescans); missing, wrong-case and empty tag
+## queries are false.
 ##   godot --headless --path <clean project> --script res://addons/item_kit/tests/data_check.gd
 
 const DIR := "user://item_kit_data_check"
@@ -57,6 +60,7 @@ func _initialize() -> void:
 	var found: Array[String] = []
 	ItemCatalog._find_resources(DIR + "/b", found)
 	expect(found.has(DIR + "/b/ghost.tres"), ".remap read as the resource")
+	DirAccess.remove_absolute(DIR + "/b/ghost.tres.remap")  # not a real resource: keep it out of later scans
 
 	# Made in code.
 	var code := ItemDefinition.new()
@@ -66,7 +70,30 @@ func _initialize() -> void:
 	expect(ItemCatalog.register(code), "register a definition made in code")
 	expect(ItemCatalog.get_item("made_in_code") == code, "found after register")
 	expect(not ItemCatalog.register(code), "negative control: the same id twice is refused")
+	ItemCatalog.reload()
+	expect(ItemCatalog.get_item("made_in_code") == code, "a registered item is still there after reload()")
+	expect(ItemCatalog.all().count(code) == 1, "and listed once in all() (%d)" % ItemCatalog.all().count(code))
+	ItemCatalog.reload()
+	expect(ItemCatalog.all().count(code) == 1, "still once after a second reload()")
 	expect(ItemCatalog.unregister("made_in_code") and ItemCatalog.get_item("made_in_code") == null, "unregister")
+	ItemCatalog.reload()
+	expect(ItemCatalog.get_item("made_in_code") == null, "negative control: unregistered, it stays gone after reload()")
+	# Negative control: a found item unregistered comes back, so reload() really rescans.
+	expect(ItemCatalog.unregister("cone") and ItemCatalog.get_item("cone") == null, "unregister a found item")
+	ItemCatalog.reload()
+	expect(ItemCatalog.get_item("cone") != null, "negative control: a found item comes back on reload()")
+	# A file with a registered item's id appearing later: the registered one wins.
+	expect(ItemCatalog.register(code), "register again")
+	_save_def(DIR + "/b/made_in_code.tres", "made_in_code file", model)
+	ItemCatalog.reload()
+	expect(ItemCatalog.get_item("made_in_code") == code, "the registered item wins over a file found later")
+	expect(ItemCatalog.all().filter(func(d: ItemDefinition) -> bool: return d.id == "made_in_code").size() == 1,
+		"only one item with that id in all()")
+	DirAccess.remove_absolute(DIR + "/b/made_in_code.tres")
+	# clear() forgets registered items too.
+	ItemCatalog.clear()
+	expect(ItemCatalog.get_item("made_in_code") == null, "negative control: clear() forgets registered items")
+	expect(ItemCatalog.get_item("cone") != null, "found items come back after clear()")
 
 	# Tags.
 	_check_tags(model)

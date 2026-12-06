@@ -41,7 +41,9 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 - **`ItemCatalog`** (static): scans `item_kit/catalog/roots` recursively (`.tres`/`.res`, `.remap` stripped for
   exports). Duplicate id → warning, first path alphabetically wins; no scene and no generator → skipped.
   `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)` / `unregister(id)` (code-made defs need
-  `id_override`), `reload()`, `clear()`.
+  `id_override`), `reload()`, `clear()`. Registered defs live in `item_catalog_registered.gd` (static `defs`), are
+  re-added after every scan (winning, with a warning, over a file of the same id) and survive `reload()`;
+  `unregister()` and `clear()` drop them. An unregistered *found* item comes back on reload.
 - **`ItemTrait`**: `add_values(values, rng)` (rng null = defaults), `value_fields()`, `describe(values)`, static
   `roll(rng, default, bounds)`. Projects subclass it; the addon ships only the base.
 - **`ItemGenerator`** (`@abstract`): `build(def, values) -> Node3D`; `build_scene()` packs it; `rng_for(values)` is
@@ -160,6 +162,9 @@ to the running `InputMap` only, never to `project.godot`; a project's own action
 - Godot 4 calls only the most derived `_ready`/`_process`/...: call `super()` when the parent's work is needed.
 - Nodes aren't in the tree during a `SceneTree` script's `_initialize`; do scene work in `_physics_process` frames.
 - Don't write `"\u0000"` in sources (Godot warns about NUL characters on import).
+- `SomeClass.reload()` on a script class with a static `reload()` runs **`Script.reload()`**, not the static func:
+  it recompiles the script and resets all its static vars (that's what `ItemCatalog.reload()` really does). Keep
+  state that must survive in another script's static var (see `item_catalog_registered.gd`).
 - Re-parenting owned nodes warns about owners: use `Node.replace_by()`.
 
 ## Tests

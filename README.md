@@ -97,7 +97,7 @@ Each setting holds an action **name**: point it at your own action to rebind.
 |---|---|
 | `ItemDefinition` (Resource) | A kind of item: `display_name`, `category`, `scene` or `generator`, `attach` (FLOOR/WALL/CEILING), `mass`, `traits`, `tags`, `also_on_walls`, `id_override`. `id`, `has_tag(tag)`, `has_any_tag(tags)`, `collision_shapes()`, `corners()`, `radius()`, `marker(kind)`, `build_visual(look)`, `variant(values)`, `roll_values(seed)` |
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
-| `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()` |
+| `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
 | `ItemKit` (Node3D) | `spawn`, `spawn_held`, `pick_up`, `drop`, **`throw`**, `place`, `spot_for`, `fits`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed` |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
@@ -166,7 +166,7 @@ error or warning mentioning portals or travelers.
 | Check | Covers |
 |---|---|
 | `settings_check` | Defaults, project values, input actions added only when missing |
-| `data_check` | Catalog roots, duplicates, `.remap`, `register`, `id_override`, markers, default and custom visual builders |
+| `data_check` | Catalog roots, duplicates, `.remap`, `register` (kept across `reload`), `id_override`, markers, default and custom visual builders |
 | `placement_math_check` | Surfaces, orientation, grid direction, snapping |
 | `carry_math_check` | Hold point, clear of body, swing and throw, tap vs hold |
 | `runtime_check` | Spawn, pick up, drop, throw, place; spots and rules; a second `World3D` space; rays through a passage |
