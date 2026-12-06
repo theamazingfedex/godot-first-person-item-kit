@@ -38,6 +38,10 @@ var body: CollisionObject3D
 var visual: Node3D
 ## Who holds it (HELD): the hand node.
 var carrier: Node
+## Who owns it while MOUNTED (a root): the placement host given to
+## ItemKit.mount() / spawn_mounted() (see ItemKit.add_placement_host()), or
+## null. The kit clears it when the item leaves MOUNTED.
+var host: Object
 ## Anything the game wants to keep with the item across rebuilds (a light's
 ## switch, a fill level...).
 var data := {}

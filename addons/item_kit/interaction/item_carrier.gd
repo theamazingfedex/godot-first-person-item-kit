@@ -203,13 +203,18 @@ func placement_spot() -> Dictionary:
 	return _spot
 
 
-## Places what's carried at the shown spot, if it's valid.
+## Places what's carried at the shown spot, if it's valid. On a placement
+## host (see ItemKit.add_placement_host()) the host takes it; if the host
+## refuses, it stays in the hand (still placing) and this returns false.
 func place_held() -> bool:
 	if held == null or _spot.is_empty() or not _spot.valid:
 		return false
 	var item := held
 	held = null
 	kit.place(item, _spot)
+	if item.state == ItemInstance.State.HELD and item.carrier == hand and is_instance_valid(item.visual):
+		held = item
+		return false
 	set_placing(false)
 	return true
 
