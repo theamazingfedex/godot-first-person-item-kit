@@ -71,6 +71,7 @@ var rules: Array[Callable] = []
 var _group_info := {}
 var _rid_providers: Array[Callable] = []
 var _space_state_providers: Array[Callable] = []
+var _frame_providers: Array[Callable] = []
 var _ghost: Node3D
 var _ghost_key := []
 
@@ -290,7 +291,9 @@ func detach(item: ItemInstance) -> void:
 ## hit's `through` maps them across passages); `turn` turns it about the
 ## surface's normal; `grid` > 0 snaps it to a grid of that size from
 ## `grid_origin` (in the hit's space). On a fixed item, `parent` is that item
-## (placing attaches to it).
+## (placing attaches to it). Which way is up, for the surface test and the
+## item's orientation, comes from surface_frame(hit): the space's +Y unless
+## the hit or a frame provider gives a body's frame (a tilted vehicle).
 func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Vector3, turn := 0.0,
 		grid := 0.0, grid_origin := Vector3.ZERO) -> Dictionary:
 	var def := item.definition
@@ -299,16 +302,21 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 	var n: Vector3 = (hit.normal as Vector3).normalized()
 	var fwd := (through.basis * forward).normalized()
 	var up := (through.basis * up_hint).normalized()
-	var basis := _PlacementMath.placement_basis(def, n, fwd, up, turn)
+	# The surface test, the item's orientation and the grid are worked out in
+	# the frame of what's hit (its +Y is up), then mapped back to the space.
+	var frame := surface_frame(hit)
+	var to_frame := frame.inverse()
+	var n_f := (to_frame * n).normalized()
+	var basis_f := _PlacementMath.placement_basis(def, n_f, to_frame * fwd, to_frame * up, turn)
 	var pos: Vector3 = hit.position
 	if grid > 0.0:
-		pos = _PlacementMath.snap_position(def, basis, pos, n, grid_origin, grid)
-	var spot := {transform = Transform3D(basis, pos), normal = n, space = space, through = through,
+		pos = frame * _PlacementMath.snap_position(def, basis_f, to_frame * pos, n_f, to_frame * grid_origin, grid)
+	var spot := {transform = Transform3D(frame * basis_f, pos), normal = n, space = space, through = through,
 		parent = null, valid = false, reason = ""}
 	var under := item_from_hit(hit)
 	if under != null and root_of(under).state == State.FIXED:
 		spot.parent = under
-	if not _PlacementMath.surface_ok(def, n):
+	if not _PlacementMath.surface_ok(def, n_f):
 		spot.reason = "It goes on %s" % _PlacementMath.surface_name(def)
 	elif under != null and root_of(under).state == State.LOOSE:
 		spot.reason = "Place it on something that isn't loose"
@@ -325,18 +333,48 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 	return spot
 
 
+## The frame placement on `hit` is worked out in, as a rotation in the hit's
+## space coordinates whose +Y is "up" for the surface test and the item's
+## orientation (and whose axes the grid follows): `hit.frame` (a Basis) when
+## the hit has one, else the first answer of a frame provider, else the
+## identity (the space's own axes, whose +Y is up). A moving or tilted body
+## (a vehicle) gives its own basis, so walls stay walls when it rolls.
+func surface_frame(hit: Dictionary) -> Basis:
+	var frame: Variant = hit.get("frame")
+	if not frame is Basis:
+		for provider in _frame_providers:
+			frame = provider.call(hit)
+			if frame is Basis:
+				break
+	if not frame is Basis:
+		return Basis.IDENTITY
+	return (frame as Basis).orthonormalized()
+
+
+## Adds a source of the frame placement on a hit is worked out in (see
+## surface_frame()): `func(hit: Dictionary) -> Variant`, a Basis in the hit's
+## space coordinates (`hit.space`, default the root space), or null for no
+## opinion. E.g. a vehicle's add-on returns the vehicle body's global basis
+## for hits on it in the root space (in a space whose body_parent is the
+## vehicle, the space's own axes are already the vehicle's).
+func add_frame_provider(provider: Callable) -> void:
+	_frame_providers.append(provider)
+
+
 ## Whether a group at `t` in `space` would overlap level geometry or another
-## item (itself excluded).
+## item (itself excluded). `t` is in the space's coordinates (its
+## body_parent's), wherever that node is in its world.
 func fits(item: ItemInstance, space: ItemSpace, t: Transform3D) -> bool:
 	var state := space.space_state()
 	if state == null:
 		return false
 	var exclude := body_rids(item.body)
+	var world := space.body_parent.global_transform * t
 	for entry in members(item):
 		for shape in (entry[0] as ItemInstance).definition.query_shapes():
 			var q := PhysicsShapeQueryParameters3D.new()
 			q.shape = shape[0]
-			q.transform = t * (entry[1] as Transform3D) * (shape[1] as Transform3D)
+			q.transform = world * (entry[1] as Transform3D) * (shape[1] as Transform3D)
 			q.collision_mask = space.static_mask | space.item_layer
 			q.exclude = exclude
 			for result in state.intersect_shape(q, 8):

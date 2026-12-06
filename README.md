@@ -99,7 +99,7 @@ Each setting holds an action **name**: point it at your own action to rebind.
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `pick_up`, `drop`, **`throw`**, `place`, `spot_for`, `fits`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `pick_up`, `drop`, **`throw`**, `place`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed` |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze()`; signal `prompt_changed`. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
 | `ItemRay` (static) | `cast`/`trace` through passages |
@@ -115,6 +115,23 @@ item, no overlap.
 `ItemSpace(id, body_parent_in_that_world, visual_parent_in_the_drawn_scene)`, spawn into it, and write an
 `ItemPassage` for the opening: `crossing()` for rays and drops, `step()` to hand loose items across
 (`kit.move_to_space()`).
+
+**Moving or tilted bodies (vehicles).** `spot_for()` decides which way is up from `kit.surface_frame(hit)`: the hit's
+space's own axes (+Y up) unless the hit has a `frame` (a `Basis`) or a frame provider answers for it. A vehicle rolled
+25° would otherwise have its walls refused as "not a wall"; give its basis and the surface test, the item's orientation
+and the grid all follow the vehicle:
+
+```gdscript
+kit.add_frame_provider(func(hit: Dictionary) -> Variant:
+	if hit.get("collider") == vehicle and hit.get("space", kit.root_space) == kit.root_space:
+		return vehicle.global_basis
+	return null) # no opinion: the space's frame
+```
+
+An `ItemSpace` whose `body_parent` is the vehicle body works in the vehicle's own coordinates: `fits()` maps them
+through `body_parent.global_transform`, so the overlap test happens where the vehicle really is, and `place()` puts
+items on it. Its axes are already the vehicle's, so it needs no frame. (The root space is the kit at the origin,
+unrotated, so nothing changes there.)
 
 ## Impossible Portals
 
