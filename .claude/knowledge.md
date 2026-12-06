@@ -71,7 +71,13 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   - Placement: `spot_for(item, hit, forward, up_hint, turn, grid, grid_origin)` → `{transform, normal, space,
     through, parent, valid, reason}`. Reasons in order: wrong surface; on a LOOSE item; overlap (`fits()`: query shapes
     vs `static_mask | item_layer`, excluding `body_rids()` and any hit whose meta names this group); then project rules
-    (`add_rule(func(ctx) -> String)`, ctx `{item, spot, space, hit}`, first non-empty wins).
+    (`add_rule(func(ctx) -> String)`, ctx `{item, spot, space, hit}`, first non-empty wins). Up comes from
+    `surface_frame(hit)`: `hit.frame` (Basis), else `add_frame_provider(func(hit) -> Variant)` (Basis in the hit's
+    space coordinates, null = no opinion), else identity; `spot_for` maps normal/forward/up/pos/grid_origin into that
+    frame for `surface_ok`, `placement_basis`, `snap_position`, then back (identity = old results exactly). `fits(item,
+    space, t)`: `t` is space-local, queried at `space.body_parent.global_transform * t` (identity for the root space).
+    Note `ItemSpace.cast()` still passes its points to the world unmapped (spaces whose body_parent is moved need an
+    override for rays).
     `show_ghost(item, t, valid, space)` / `hide_ghost()` / `ghost()`.
   - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
     the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
@@ -170,7 +176,8 @@ on), imports, and runs every `addons/item_kit/tests/*_check.gd` headless with a 
 fails it. **Every check has negative controls** (an input it must reject). Without `EXTRA_ADDONS` the run also fails
 on any error/warning mentioning portals or travelers (the guard that IP stays optional). Run the bridge check against
 both a current IP and an older one (fallbacks). Checks: `settings`, `data`, `placement_math`, `carry_math`,
-`runtime` (verbs, spots, rules, groups, a second World3D, rays through a test passage), `carrier` (input-driven),
+`runtime` (verbs, spots, rules, groups, a second World3D, rays through a test passage), `body_frame` (spots and
+`fits()` on a translated, 25°-rolled RigidBody3D, in the root space and in a space on the body), `carrier` (input-driven),
 `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
