@@ -99,13 +99,21 @@ Each setting holds an action **name**: point it at your own action to rebind.
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `pick_up`, `drop`, **`throw`**, `place`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed` |
-| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze()`; signal `prompt_changed`. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
 | `ItemRay` (static) | `cast`/`trace` through passages |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D` |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
 | `ItemCarryMath`, `PlacementMath` (static) | The pure maths: hold point, keeping drops clear of the body, swing and throw velocity, tap vs hold; surfaces, orientation, grid snapping |
+
+**Mounted items.** `kit.mount(item, space)` fixes an item to a moving part of something your game owns (a vehicle's
+door, a cart): it takes it from the hand (the carrier lets go), from what it was attached to, or from the world, frees
+the kit's body and visual, and keeps it in `kit.items` as `MOUNTED` in `space` (default: the root space). The kit builds
+**no** nodes for a mounted item: build your own (on `item_mounted`) and keep your state in `item.data`.
+`kit.spawn_mounted(kind, space, values)` makes one straight into `MOUNTED` with no body first (editor-placed parts, save
+loads; emits `item_spawned` then `item_mounted`). `carrier.take(item)` / `kit.pick_up(item, hand)` take it back into
+the hand; free your own nodes for it then (on `item_picked_up`).
 
 **Placement rules.** `kit.add_rule(func(ctx) -> String: ...)`: return why `ctx.spot` is refused, or `""`. `ctx` has
 `item`, `spot` (`transform`, `normal`, `space`), `space` and `hit`. Built in: the item's surface kind, not on a loose

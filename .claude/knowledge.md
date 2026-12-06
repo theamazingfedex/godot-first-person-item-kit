@@ -67,9 +67,16 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 - **`ItemKit`** (Node3D, group `item_kit`; one per tree). `ItemKit.of(node)` finds it or creates one under the current
   scene **deferred** (spawned bodies wait in it until it enters the tree; queries return nothing until then). Its
   `root_space` is the scene's World3D with bodies as the kit's children (put the kit at the origin, unrotated).
-  - Verbs: `spawn(kind, t, space=null, fixed=false)`, `spawn_held(kind, hand)`, `pick_up(item, hand)`,
+  - Verbs: `spawn(kind, t, space=null, fixed=false)`, `spawn_held(kind, hand)`,
+    `spawn_mounted(kind, space=null, values={})`, `pick_up(item, hand)`, `mount(item, space=null)`,
     `drop(item, t, velocity, space, spin)`, `throw(...)` (= drop + `item_thrown`), `place(item, spot)` (attaches if
     `spot.parent`), `attach`, `detach`, `remove`, `move_to_space(item, space, t, velocity, spin)`.
+  - MOUNTED: `mount()` detaches/clears the group (frees body + visual), sets `MOUNTED` + `space` (members ATTACHED),
+    keeps it in `items`, and makes the `ItemCarrier` holding it (found by walking up from the hand,
+    `_kit_carrier_holding`) drop `held` and `set_placing(false)`. **The kit builds no nodes for MOUNTED** (the host
+    does). `spawn_mounted` never builds a body (values → `def.variant(values)`). Both emit `item_mounted`
+    (`spawn_mounted` emits `item_spawned` first). `pick_up`/`take` from MOUNTED work as from any state. The portals
+    bridge treats `item_mounted` as a release from the hand.
   - Placement: `spot_for(item, hit, forward, up_hint, turn, grid, grid_origin)` → `{transform, normal, space,
     through, parent, valid, reason}`. Reasons in order: wrong surface; on a LOOSE item; overlap (`fits()`: query shapes
     vs `static_mask | item_layer`, excluding `body_rids()` and any hit whose meta names this group); then project rules
@@ -92,7 +99,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     PhysicsDirectSpaceState3D)`; `body_rids(body)` (provider or `[body.get_rid()]`; **build per query, never cache**),
     `body_space_state(body)` (provider or the world's).
   - Signals: `item_spawned`, `item_picked_up(item, hand)`, `item_dropped`, `item_thrown(item, velocity)`,
-    `item_placed`, `loose_body_built(item, body)`, `item_changed_space(item, from, to)`, `item_removed`.
+    `item_placed`, `loose_body_built(item, body)`, `item_changed_space(item, from, to)`, `item_removed`,
+    `item_mounted`.
   - Internals are `_kit_`-prefixed (`_kit_build`, `_kit_clear`, `_kit_rebuild`, `_kit_root_transform`) and the
     placement maths const is `_PlacementMath`, so subclasses can keep their own private names. `_process` moves only
     visuals the kit itself parked apart from their bodies (meta `item_kit_follow`).
@@ -151,7 +159,7 @@ to the running `InputMap` only, never to `project.godot`; a project's own action
   first, once per traveler, so later listeners get the new space) and on `tree_exiting` (no entries for freed
   travelers).
 - Held items: on `item_picked_up` (hand under the carrier Traveler's graphics) and on release (`item_dropped`,
-  `item_placed`, `item_removed`): remove the old held visual from the hand **first** (a `queue_free`d node would still
+  `item_placed`, `item_removed`, `item_mounted`): remove the old held visual from the hand **first** (a `queue_free`d node would still
   be collected), then `refresh_graphics()` (fallback: set graphics null then back). Exactly once per pick-up/release;
   `refresh_count` is a test hook.
 - Facts: IP stand-ins and proxies name the body as their collider, so `item_from_hit` works mid-crossing. Through a
@@ -183,6 +191,7 @@ on any error/warning mentioning portals or travelers (the guard that IP stays op
 both a current IP and an older one (fallbacks). Checks: `settings`, `data`, `placement_math`, `carry_math`,
 `runtime` (verbs, spots, rules, groups, a second World3D, rays through a test passage), `body_frame` (spots and
 `fits()` on a translated, 25°-rolled RigidBody3D, in the root space and in a space on the body), `carrier` (input-driven),
+`mount` (mount/spawn_mounted, take back, carrier lets go, groups),
 `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)

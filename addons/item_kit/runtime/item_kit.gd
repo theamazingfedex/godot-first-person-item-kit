@@ -44,6 +44,8 @@ signal loose_body_built(item: ItemInstance, body: RigidBody3D)
 signal item_changed_space(item: ItemInstance, from: ItemSpace, to: ItemSpace)
 ## An item was removed from the game.
 signal item_removed(item: ItemInstance)
+## An item was mounted (see mount()): the kit built no nodes for it.
+signal item_mounted(item: ItemInstance)
 
 ## The group every ItemKit is in.
 const GROUP := &"item_kit"
@@ -198,6 +200,23 @@ func spawn_held(kind: Variant, hand: Node3D) -> ItemInstance:
 	return item
 
 
+## Makes an item of a kind straight into MOUNTED in `space` (default: the
+## root space), with these per-copy values (see ItemDefinition.variant()),
+## without building a body first: for parts placed in an editor and for save
+## loads. The game builds its nodes. Null if there's no such kind.
+func spawn_mounted(kind: Variant, space: ItemSpace = null, values := {}) -> ItemInstance:
+	var def := _definition(kind)
+	if def == null:
+		push_warning("ItemKit: no item kind %s" % str(kind))
+		return null
+	var item := ItemInstance.new(def.variant(values) if not values.is_empty() else def)
+	items.append(item)
+	_set_group_state(item, State.MOUNTED, space if space != null else root_space)
+	item_spawned.emit(item)
+	item_mounted.emit(item)
+	return item
+
+
 ## Takes an item and what's on it out of the game.
 func remove(item: ItemInstance) -> void:
 	if item.parent != null:
@@ -249,6 +268,26 @@ func place(item: ItemInstance, spot: Dictionary) -> void:
 	else:
 		_kit_build(item, State.FIXED, spot.space, spot.transform)
 	item_placed.emit(item)
+
+
+## Mounts a group on a moving part of something in `space` (default: the
+## root space), taking it from a hand, from what it was attached to, or from
+## the world. It stays in `items`, but the kit frees its body and visual and
+## builds none: the game owns its nodes (and keeps what it needs in `data`).
+## The carrier holding it lets go of it. pick_up() / ItemCarrier.take() take
+## it back.
+func mount(item: ItemInstance, space: ItemSpace = null) -> void:
+	var holder := _kit_carrier_holding(item)
+	if item.parent != null:
+		detach(item)
+	else:
+		_kit_clear(item)
+	forget_group(item)
+	_set_group_state(item, State.MOUNTED, space if space != null else root_space)
+	if holder != null:
+		holder.held = null
+		holder.set_placing(false)
+	item_mounted.emit(item)
 
 
 ## Moves a loose or fixed group to another space (a passage handing it
@@ -627,6 +666,22 @@ func _set_group_state(root: ItemInstance, state: State, space: ItemSpace) -> voi
 		m.state = State.ATTACHED if m != root else state
 		m.space = space
 	root.carrier = null
+
+
+# The ItemCarrier holding a held item, if any: found near its hand (the hand
+# is under the carrier's eye, a sibling or child of the carrier's body).
+func _kit_carrier_holding(item: ItemInstance) -> ItemCarrier:
+	if item.state != State.HELD or item.carrier == null or not is_instance_valid(item.carrier):
+		return null
+	var n: Node = item.carrier
+	while n != null:
+		if n is ItemCarrier and (n as ItemCarrier).held == item:
+			return n
+		for child in n.get_children():
+			if child is ItemCarrier and (child as ItemCarrier).held == item:
+				return child
+		n = n.get_parent()
+	return null
 
 
 # A root's transform in its space.

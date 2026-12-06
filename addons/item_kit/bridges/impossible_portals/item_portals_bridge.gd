@@ -80,6 +80,7 @@ static func attach(kit: ItemKit) -> bool:
 	kit.item_dropped.connect(_on_released)
 	kit.item_placed.connect(_on_released)
 	kit.item_removed.connect(_on_released)
+	kit.item_mounted.connect(_on_released)
 	return true
 
 
