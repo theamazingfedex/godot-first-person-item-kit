@@ -58,6 +58,10 @@ enum Attach { FLOOR, WALL, CEILING }
 ## project defines). Add several for an item that's more than one thing
 ## (soup is food and drink).
 @export var traits: Array[ItemTrait] = []
+## Plain labels other code can match the item by without knowing the kit's
+## trait scripts (a vehicle's wheel hub accepts &"wheel"). Flat and
+## case-sensitive: no hierarchy, no wildcards. See has_tag().
+@export var tags: Array[StringName] = []
 ## Builds the item's model from its values, in place of `scene` (see
 ## ItemGenerator). Leave empty to use the scene.
 @export var generator: ItemGenerator:
@@ -108,6 +112,19 @@ func get_trait(type: Script) -> ItemTrait:
 ## Whether it has a trait of a type.
 func has_trait(type: Script) -> bool:
 	return get_trait(type) != null
+
+
+## Whether `tags` holds this tag (exactly: case-sensitive).
+func has_tag(tag: StringName) -> bool:
+	return tags.has(tag)
+
+
+## Whether `tags` holds at least one of these (false for an empty list).
+func has_any_tag(wanted: Array[StringName]) -> bool:
+	for tag in wanted:
+		if tags.has(tag):
+			return true
+	return false
 
 
 ## The values a player can choose for a new copy, from all its traits (see

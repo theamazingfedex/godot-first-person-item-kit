@@ -27,7 +27,11 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 ## Data
 
 - **`ItemDefinition`** (Resource): `display_name`, `category`, `scene` *or* `generator`, `attach` (FLOOR/WALL/CEILING),
-  `mass`, `room_only`, `unique_per_vehicle`, `spawnable`, `traits: Array[ItemTrait]`, `also_on_walls`, `id_override`.
+  `mass`, `room_only`, `unique_per_vehicle`, `spawnable`, `traits: Array[ItemTrait]`, `tags: Array[StringName]`,
+  `also_on_walls`, `id_override`.
+  `tags`: flat, case-sensitive labels for other add-ons to match items by without depending on trait scripts
+  (godot-modular-vehicles mount points read them duck-typed); `has_tag(tag)`, `has_any_tag(tags)` (false for an empty
+  list); `ItemInstance.has_tag(tag)` delegates (false with no definition). Default empty, so old `.tres` load unchanged.
   `id` = `id_override` or the file name. Model rules: origin = middle of the face that goes against a surface (FLOOR:
   base, -Y down; WALL: back, +Z out; CEILING: top, +Y up); collision = `CollisionShape3D`s under any body (none → box
   around meshes). Cached geometry: `collision_shapes()`, `query_shapes()` (shrunk 2 cm for overlap tests),
@@ -51,8 +55,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 
 ## Runtime model
 
-- **`ItemInstance`** (RefCounted): `definition`, `state` (`LOOSE` RigidBody3D, `FIXED` StaticBody3D, `HELD` visual
-  under a hand, `ATTACHED` member of another group, `MOUNTED` host-defined), `space`, `body`, `visual`, `carrier`
+- **`ItemInstance`** (RefCounted): `definition`, `has_tag(tag)`, `state` (`LOOSE` RigidBody3D, `FIXED`
+  StaticBody3D, `HELD` visual under a hand, `ATTACHED` member of another group, `MOUNTED` host-defined), `space`, `body`, `visual`, `carrier`
   (hand), `data` (host state kept across rebuilds), groups: `parent`, `rel`, `children`. **Nodes are rebuilt on every
   state change: keep the ItemInstance, never the nodes.**
 - **Groups:** an item placed on a FIXED item attaches to it. The root owns one body (every member's shapes, each shape
