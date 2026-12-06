@@ -105,9 +105,9 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
-| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); signal `prompt_changed`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
+| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); signal `prompt_changed`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
@@ -184,6 +184,29 @@ roof rack whose shapes are merged into the vehicle body). Rules (`add_rule`) run
 surface test and the grid follow a tilted vehicle. A spot on a fixed item still attaches to that item (no host). With
 no host registered nothing changes. Hosts may later also answer `can_remove(item) -> String` and
 `remove_item(item) -> bool` for items they own (`item.host`); the kit doesn't ask yet.
+
+**The placement ghost.** `kit.show_ghost(item, t, valid, space = null)` / `kit.hide_ghost()` / `kit.ghost()` work as
+they always did: one ownerless preview at `t` in the space's `visual_parent`. Each carrier shows its own with
+`kit.show_owned_ghost(ghost_owner, item, t, valid, space = null, host = null)`, so two carriers (split screen) each
+show theirs. An owned ghost hangs from, in this order:
+
+1. the body of placement host `host` (pass `spot.host`), at `t` in that body's frame (`spot.local_transform`), so it
+   stays locked to the aimed spot on a moving, turning vehicle even when the player stands beside it. Only when that
+   body is drawn where the space's items are (`space.visuals_on_bodies()`, same `World3D`);
+2. else `ghost_owner`, at `t` in the owner's frame (worked out on every call), so it moves with the player placing it;
+3. else the space's `visual_parent` (as `show_ghost()`).
+
+Its physics interpolation is reset on every call, reparenting included, so it never streaks.
+`kit.hide_owned_ghost(ghost_owner)` / `kit.owned_ghost(ghost_owner)` hide / return one owner's ghost (null: the ownerless
+one). `hide_ghost()` hides **every** ghost, owned ones too; `ghost()` is the ownerless ghost, else the most recently
+shown one. `ItemCarrier` uses the owned variants with `ghost_owner()` (default: the body it's a child of; override to
+use the eye or a node of your own) and its spot's host; if `ghost_owner()` returns null it calls `show_ghost()` /
+`hide_ghost()` as before.
+
+**Overriding the ghost in a subclass:** an `ItemKit` subclass that overrides `show_ghost()` or `hide_ghost()` does
+**not** see the carriers' owned ghosts unless it also overrides `show_owned_ghost()` / `hide_owned_ghost()` (or its
+carriers return null from `ghost_owner()`, which routes them back through `show_ghost()`). The old signatures are
+unchanged, so such overrides still compile.
 
 ## Impossible Portals
 
