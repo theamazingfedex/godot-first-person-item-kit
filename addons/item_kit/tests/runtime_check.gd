@@ -14,7 +14,9 @@ extends SceneTree
 ##   follow them in the drawn scene, move_to_space hands an item across;
 ## - ItemRay through a test passage (a plane mapped 100 m along x): the rest of
 ##   the ray is cast on the far side, with `through` and `distance`; trace()
-##   ends on the far side when nothing is hit.
+##   ends on the far side when nothing is hit; with `areas` it hits an Area3D
+##   on the far side (negative control: the default ray goes past it, and so
+##   does ItemSpace.cast() on its own).
 ## Negative controls: without the passage the ray stops at the near wall; a
 ## surface 1 cm past the opening (within HIT_SLACK) stops the ray, one 5 cm
 ## past doesn't; the same spot away from the fixed item is valid; a rule
@@ -232,6 +234,27 @@ func _check_rays() -> void:
 	var trace := ItemRay.trace(_kit, space, Vector3(0, 1, 50), Vector3(10, 1, 50))
 	expect((trace.hit as Dictionary).is_empty() and (trace.end as Vector3).is_equal_approx(Vector3(110, 1, 50))
 		and (trace.through as Transform3D).origin.is_equal_approx(Vector3(100, 0, 0)), "trace ends on the far side")
+	# An Area3D on the far side of the z = 50 opening: only rays with `areas` see it.
+	var area := Area3D.new()
+	var area_shape := CollisionShape3D.new()
+	var area_box := BoxShape3D.new()
+	area_box.size = Vector3(0.2, 2, 2)
+	area_shape.shape = area_box
+	area.add_child(area_shape)
+	area.position = Vector3(108, 1, 50)
+	root.add_child(area)
+	var default_ray := ItemRay.trace(_kit, space, Vector3(0, 1, 50), Vector3(10, 1, 50))
+	expect((default_ray.hit as Dictionary).is_empty(), "negative control: by default the ray goes past an Area3D")
+	var area_ray := ItemRay.trace(_kit, space, Vector3(0, 1, 50), Vector3(10, 1, 50), [], -1, true)
+	var area_hit: Dictionary = area_ray.hit
+	expect(not area_hit.is_empty() and area_hit.collider == area and absf(area_hit.position.x - 107.9) < 0.01
+		and (area_hit.through as Transform3D).origin.is_equal_approx(Vector3(100, 0, 0)),
+		"with areas, through the passage to the Area3D (%s)" % str(area_hit.get("position")))
+	var plain_area := space.cast(Vector3(105, 1, 50), Vector3(110, 1, 50))
+	var plain_area_on := space.cast(Vector3(105, 1, 50), Vector3(110, 1, 50), [], -1, true)
+	expect(plain_area.is_empty() and not plain_area_on.is_empty() and plain_area_on.collider == area,
+		"ItemSpace.cast() sees areas only when asked")
+	area.queue_free()
 
 
 func _finish() -> void:

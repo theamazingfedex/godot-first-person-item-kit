@@ -119,10 +119,12 @@ func can_use_hands() -> bool:
 	return true
 
 
-## What the eye looks at within `distance`, through passages.
-func gaze(distance: float) -> Dictionary:
+## What the eye looks at within `distance`, through passages. `areas` true
+## also hits Area3Ds (a host's interaction areas); the kit's own verbs look
+## at bodies only.
+func gaze(distance: float, areas := false) -> Dictionary:
 	var e := eye_transform()
-	return ItemRay.cast(kit, carrier_space(), e.origin, e.origin - e.basis.z * distance, exclude())
+	return ItemRay.cast(kit, carrier_space(), e.origin, e.origin - e.basis.z * distance, exclude(), -1, areas)
 
 
 # --- Verbs ---------------------------------------------------------------------------

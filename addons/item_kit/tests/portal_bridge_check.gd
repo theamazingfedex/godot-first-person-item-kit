@@ -9,6 +9,8 @@ extends SceneTree
 ## - loose items get a Traveler and a thrown one comes out of B;
 ## - one-sided A seen from behind passes nothing; two-sided it does;
 ## - a ray into the mirror comes back reflected (an improper map);
+## - a ray with `areas` goes through A and hits an Area3D in front of B
+##   (negative control: the default ray goes past it to the wall);
 ## - the bridge setting off leaves a new kit without the passage.
 ## With Impossible Portals' #85-#88 API (and its fallbacks with older copies):
 ## - the opening test (Portal.intersect_segment, exact) gives what the
@@ -23,7 +25,9 @@ extends SceneTree
 ##   proxy is in the world) doesn't hit itself: its gaze excludes its body,
 ##   stand-in and proxies (Traveler.query_rids) and reaches the wall in front
 ##   of E; negative control: excluding only its body's RID, the gaze hits its
-##   own proxy at E;
+##   own proxy at E; gaze(areas = true) goes through D and hits an Area3D
+##   in front of E (negative control: the default gaze above, past it, hits
+##   the wall);
 ## - a thrown item's ItemKit.body_space_state() is the portal physics space
 ##   while it straddles, matching Traveler.current_direct_space_state() at
 ##   every physics_space_changed, and the world's again after; negative
@@ -48,6 +52,7 @@ var _carrier: ItemCarrier
 var _space_events := []
 var _space_traveler: Node
 var _wall_e: StaticBody3D
+var _area_e: Area3D
 
 
 func expect(ok: bool, what: String) -> void:
@@ -136,6 +141,7 @@ func _setup() -> void:
 	e.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(50, 0, 40))
 	root.add_child(e)
 	d.set(&"destination", e)
+	_area_e = _area(Vector3(50, 1.6, 38), Vector3(4, 2, 0.2))  # between E and its wall (face at z = 38.1)
 	_carrier_body = CharacterBody3D.new()
 	_carrier_body.position = Vector3(0.3, 0, 39.8)
 	var shape := CollisionShape3D.new()
@@ -238,6 +244,11 @@ func _check_straddling_carrier() -> void:
 			"a straddling carrier's gaze doesn't hit itself, it reaches the wall past E (%s)" % str(gazed.get("collider")))
 		expect(not control.is_empty() and control.collider == _carrier_body,
 			"negative control: excluding only its body, it hits its own proxy")
+		var gazed_area := _carrier.gaze(10.0, true)
+		expect(not gazed_area.is_empty() and gazed_area.collider == _area_e
+			and absf((gazed_area.position as Vector3).z - 38.1) < 0.02
+			and not (gazed_area.through as Transform3D).is_equal_approx(Transform3D.IDENTITY),
+			"gaze(areas = true) goes through D to the Area3D in front of E (%s)" % str(gazed_area.get("collider")))
 	else:
 		expect(rids == own_only, "older Impossible Portals: the body's own RID")
 
@@ -261,6 +272,15 @@ func _check_rays() -> void:
 	expect(not hit.is_empty() and absf(float(hit.distance) - 9.0) < 0.02, "distance through the portal")
 	var map := ItemPortalPassage.through_map(_a)
 	expect(not hit.is_empty() and (hit.through as Transform3D).is_equal_approx(map), "through is A's map")
+	var area_b := _area(Vector3(50, 1, -3), Vector3(4, 2, 0.2))  # in front of B's wall (face at z = -2.9)
+	var past_area := ItemRay.cast(_kit, space, Vector3(0, 1, 5), Vector3(0, 1, -10))
+	expect(not past_area.is_empty() and past_area.collider != area_b and absf(past_area.position.z + 4.0) < 0.02,
+		"negative control: by default the ray goes past an Area3D beyond B")
+	var area_hit := ItemRay.cast(_kit, space, Vector3(0, 1, 5), Vector3(0, 1, -10), [], -1, true)
+	expect(not area_hit.is_empty() and area_hit.collider == area_b and absf(area_hit.position.z + 2.9) < 0.02
+		and (area_hit.through as Transform3D).is_equal_approx(map),
+		"with areas, through A to the Area3D in front of B (%s)" % str(area_hit.get("position")))
+	area_b.free()
 	var beside := ItemRay.cast(_kit, space, Vector3(2.5, 1, 5), Vector3(2.5, 1, -10))
 	expect(not beside.is_empty() and absf(beside.position.z + 2.0) < 0.02, "negative control: beside A, the wall behind it")
 	_a.set(&"destination", null)
@@ -319,6 +339,18 @@ func _traveler_of(item: ItemInstance) -> Node:
 		if child.has_meta(ItemPortalsBridge.TRAVELER_META):
 			return child
 	return null
+
+
+func _area(center: Vector3, size: Vector3) -> Area3D:
+	var area := Area3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	area.add_child(shape)
+	area.position = center
+	root.add_child(area)
+	return area
 
 
 func _box_body(center: Vector3, size: Vector3) -> StaticBody3D:
