@@ -147,8 +147,18 @@ func remove_passage(passage: ItemPassage) -> void:
 ##   item, typically `kit.mount(item, space, self)` and nodes of its own at
 ##   `spot.local_transform` under its body; true if it did. False leaves the
 ##   item where it was (in the hand).
-## Later (removal), a host may also answer `can_remove(item) -> String` and
-## `remove_item(item) -> bool` for items it owns (ItemInstance.host).
+## Removal (ItemCarrier's removal mode, take_off()): for a MOUNTED item it
+## owns (ItemInstance.host), a host may also answer, both optional:
+## - `can_remove(item: ItemInstance) -> String`: "" to let it come off, else
+##   why not (shown as the prompt; "Take the light off the rack first").
+##   Asked about the item aimed at (a member of a mounted group is asked
+##   about through its group's root's host). Without it: always allowed.
+## - `remove_item(item: ItemInstance) -> bool`: let go of it (free the nodes
+##   built for it); true if it did. The kit then takes it into the hand
+##   (pick_up(), so item_picked_up fires). False leaves it mounted. Without
+##   it, the kit just takes it (free your nodes on item_picked_up).
+## For the gaze to find a mounted item, tag the collision nodes built for it
+## with tag_item_nodes(); a hit on them also hands placement to its host.
 func add_placement_host(host: Object) -> void:
 	if host != null and host not in _placement_hosts:
 		_placement_hosts.append(host)
@@ -174,12 +184,20 @@ func placement_host_body(host: Object) -> Node3D:
 	return host as Node3D
 
 
-## The placement host a hit is on, or null: the registered host whose body
-## is the hit collider or one of its ancestors (the nearest wins). Override
-## to resolve hosts another way.
+## The placement host a hit is on, or null: on a mounted item (nodes tagged
+## with tag_item_nodes()) whose owner (ItemInstance.host) is a registered
+## host, that host; else the registered host whose body is the hit collider
+## or one of its ancestors (the nearest wins). Override to resolve hosts
+## another way.
 func placement_host_for(hit: Dictionary) -> Object:
 	if _placement_hosts.is_empty() or hit.is_empty():
 		return null
+	var under := item_from_hit(hit)
+	if under != null:
+		var group := root_of(under)
+		if group.state == State.MOUNTED and group.host != null and is_instance_valid(group.host) \
+				and group.host in _placement_hosts:
+			return group.host
 	var collider: Object = hit.get("collider")
 	if collider == null and hit.has("collider_id"):
 		collider = instance_from_id(hit.collider_id)
@@ -367,6 +385,47 @@ func mount(item: ItemInstance, space: ItemSpace = null, host: Object = null) -> 
 	item_mounted.emit(item)
 
 
+## Why `item` can't be taken off what it's on into a hand (removal mode), or
+## "" if it can. Only items that aren't loose come off this way: FIXED and
+## ATTACHED ones always can; a MOUNTED one (or a member of a mounted group)
+## asks its group's owner (ItemInstance.host), `can_remove(item) -> String`
+## if the host has it. Loose and held items get a reason.
+func removal_refusal(item: ItemInstance) -> String:
+	if item == null:
+		return "Nothing to take off"
+	var group := root_of(item)
+	if item.state == State.HELD or group.state == State.HELD:
+		return "It's in a hand"
+	if item.state == State.LOOSE:
+		return "It isn't on anything"
+	if group.state == State.MOUNTED and group.host != null and is_instance_valid(group.host) \
+			and group.host.has_method(&"can_remove"):
+		var why: Variant = group.host.call(&"can_remove", item)
+		return why if why is String else ""
+	return ""
+
+
+## Takes an item that isn't loose (and what's on it) off what it's on, into
+## `hand`, if removal_refusal() allows it. FIXED and ATTACHED items come off
+## through pick_up() (detached, the group they came from rebuilt). A MOUNTED
+## one is first handed back by its owner, `host.remove_item(item) -> bool`
+## if it has it (false: it stays mounted), then picked up. True if the item
+## is now in `hand`.
+func take_off(item: ItemInstance, hand: Node3D) -> bool:
+	if item == null or hand == null or not removal_refusal(item).is_empty():
+		return false
+	var group := root_of(item)
+	if group.state == State.MOUNTED and group.host != null and is_instance_valid(group.host) \
+			and group.host.has_method(&"remove_item"):
+		if not group.host.call(&"remove_item", item):
+			return false
+	if item not in items:
+		return false
+	if not (item.state == State.HELD and item.carrier == hand):
+		pick_up(item, hand)
+	return item.state == State.HELD and item.carrier == hand
+
+
 ## Moves a loose or fixed group to another space (a passage handing it
 ## across), keeping its state, at `t` with `velocity` there.
 func move_to_space(item: ItemInstance, space: ItemSpace, t: Transform3D, velocity := Vector3.ZERO,
@@ -449,6 +508,9 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 		spot.reason = "It goes on %s" % _PlacementMath.surface_name(def)
 	elif under != null and root_of(under).state == State.LOOSE:
 		spot.reason = "Place it on something that isn't loose"
+	elif under != null and root_of(under).state == State.MOUNTED and spot.host == null:
+		# Fixed in the world, it would be left behind by what the item rides.
+		spot.reason = "Nothing here takes it"
 	elif not fits(item, space, spot.transform):
 		spot.reason = "Something is in the way"
 	else:
@@ -664,6 +726,19 @@ func item_from_hit(hit: Dictionary) -> ItemInstance:
 	if collider != null and collider.has_meta(ITEM_META):
 		return collider.get_meta(ITEM_META)
 	return null
+
+
+## Tags nodes a host built for an item (a MOUNTED one: the kit builds none)
+## so that ray hits on them name it (item_from_hit()): `node` and everything
+## under it (a body of its own, or CollisionShape3Ds added to the host's
+## body). Tag only the nodes built for the item, never a body of the host's
+## own (every hit on it would name the item).
+static func tag_item_nodes(node: Node, item: ItemInstance) -> void:
+	if node == null:
+		return
+	node.set_meta(ITEM_META, item)
+	for child in node.get_children():
+		tag_item_nodes(child, item)
 
 
 ## The item (group root) a body belongs to, or null.
@@ -887,6 +962,11 @@ func _kit_root_transform(root: ItemInstance) -> Transform3D:
 
 # Rebuilds a group where it is, keeping its state and motion.
 func _kit_rebuild(root: ItemInstance, root_t: Transform3D) -> void:
+	if root.state == State.MOUNTED:
+		# The game owns a mounted group's nodes: the kit builds none.
+		forget_group(root)
+		_set_group_state(root, State.MOUNTED, root.space)
+		return
 	var lin := Vector3.ZERO
 	var ang := Vector3.ZERO
 	if root.body is RigidBody3D:

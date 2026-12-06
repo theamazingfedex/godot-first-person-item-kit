@@ -1,8 +1,9 @@
 extends Node3D
 ## Item Kit's demo: a floor, a wall, three items and a player with an
-## ItemCarrier. E picks up and drops, a click drops, holding the left button
-## throws, F shows where it would be placed (R turns, G snaps to a grid, the
-## wheel moves it, left click places).
+## ItemCarrier. E picks up (loose items) and drops, a click drops, holding the
+## left button throws, F shows where it would be placed (R turns, G snaps to a
+## grid, the wheel moves it, left click places). With an empty hand, F is
+## removal mode: hold the left button on a placed item to take it off.
 ##
 ## With Impossible Portals in the project (addons/impossible_portals,
 ## Godot 4.8+), it also adds a pair of portals; items fall and fly through

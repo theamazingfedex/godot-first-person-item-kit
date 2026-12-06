@@ -7,8 +7,9 @@ in one or more physics spaces, and through portals when
 - Items are `ItemDefinition` resources (`.tres`): a name, a model scene, mass, which surfaces they go on,
   traits, plain `tags` (`&"wheel"`, `&"roof_rack"`) other add-ons can match without knowing the kit, and an optional
   procedural generator. The catalog finds them by folder; nothing is registered in code.
-- One node on your player (`ItemCarrier`) gives pick up, drop, throw (hold to charge) and placement with a
-  preview, turning, a snap grid and placement rules.
+- One node on your player (`ItemCarrier`) gives pick up, drop, throw (hold to charge), placement with a
+  preview, turning, a snap grid and placement rules, and a removal mode for taking fixed, attached and mounted items
+  off what they're on.
 - With Impossible Portals: loose items are travelers (they fall and fly through portals), and gazes, drops,
   throws and the placement preview go through portals, mirrors included.
 
@@ -69,13 +70,31 @@ Player (CharacterBody3D)
 
 | Action setting | Default | Does |
 |---|---|---|
-| `item_kit/input/interact` | E | Pick up what you look at; drop what you carry |
+| `item_kit/input/interact` | E | Pick up the **loose** item you look at (a loose group comes whole); drop what you carry |
 | `item_kit/input/primary` | Left mouse | Click: drop where it's shown (a flick of the view tosses it). Hold, then let go: throw, charged. In placement mode: place |
 | `item_kit/input/place_mode` | F | Placement mode on/off while carrying |
 | `item_kit/input/place_rotate` | R | Quarter turn |
 | `item_kit/input/place_further` / `place_closer` | Wheel | Move the spot |
 | `item_kit/input/place_grid` | G | Cycle the snap grid (off, 0.25, 0.5, 1 m) |
-| `item_kit/input/place_cancel` | Right mouse | Leave placement mode |
+| `item_kit/input/place_cancel` | Right mouse | Leave placement mode (and removal mode) |
+| `item_kit/input/remove_mode` | F | Removal mode on/off, with an empty hand (with an item held F is `place_mode`). While it's on, hold left mouse on a fixed, attached or mounted item for `removal_hold_time` (0.75 s) to take it off into the hand |
+
+> **Behaviour change (removal mode, #16):** E with an empty hand picks up **loose** items only. Fixed (placed),
+> attached (placed on a fixed item) and mounted items no longer come off with E: they come off only in removal mode
+> (F, then hold left mouse). E while carrying still drops.
+
+**Removal mode.** F with an empty hand turns it on and off (`carrier.removing`, signal `removal_mode_changed(on)`).
+While it's on, holding left mouse on an item that isn't loose for `item_kit/interaction/removal_hold_time` seconds
+(default 0.75; per carrier, `removal_hold_time`) takes it off into the hand with what's on it: a fixed item or an
+attached one through the kit's own detach and pick-up, a mounted one through its owner (below). Letting go early or
+looking away cancels; `carrier.removal_progress` (0..1, signal `removal_progress_changed`) is there for a HUD. A
+refusal's reason is the prompt, and the hold makes no progress. On success `item_removed_by_hand(item)` fires.
+Defaults: removal mode **turns off once the hand is full** (after a removal, or E picking up a loose item), and right
+mouse (`place_cancel`) also leaves it. While it's on, the carrier **consumes left mouse** (press and release): its own
+click does nothing and your game's `_unhandled_input` doesn't see it, so click interactions are off until removal mode
+is. A carrier that isn't the multiplayer authority ignores all of this, like its other input. In code:
+`carrier.set_removing(on)`, `carrier.take_off(item)` (at once, no hold), `kit.removal_refusal(item)`,
+`kit.take_off(item, hand)`.
 
 Each setting holds an action **name**: point it at your own action to rebind.
 
@@ -96,6 +115,7 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `item_kit/physics/interact_mask` | `5` | What gaze rays hit |
 | `item_kit/bridges/impossible_portals` | `true` | Hook up to Impossible Portals when it's present |
 | `item_kit/input/*` | `item_kit_*` | Action names (above) |
+| `item_kit/interaction/removal_hold_time` | `0.75` | Seconds left mouse is held, in removal mode, to take an item off |
 
 ## API
 
@@ -105,9 +125,9 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
-| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); signal `prompt_changed`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
+| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
@@ -120,7 +140,12 @@ the kit's body and visual, and keeps it in `kit.items` as `MOUNTED` in `space` (
 `kit.spawn_mounted(kind, space, values, host = null)` makes one straight into `MOUNTED` with no body first
 (editor-placed parts, save loads; emits `item_spawned` then `item_mounted`). The optional `host` (who owns it, e.g. a
 placement host, below) is kept in `item.host` and cleared when the item leaves `MOUNTED`. `carrier.take(item)` /
-`kit.pick_up(item, hand)` take it back into the hand; free your own nodes for it then (on `item_picked_up`).
+`kit.pick_up(item, hand)` take it back into the hand; free your own nodes for it then (on `item_picked_up`). For the
+player to see and take off a mounted item (removal mode), tag the collision nodes you build for it:
+`ItemKit.tag_item_nodes(node, item)` (the node and everything under it; never tag a body of your own, or every hit on
+it names the item), so `kit.item_from_hit()` returns it. A spot aimed at a tagged mounted item goes to its owner if
+that's a registered placement host, and is refused ("Nothing here takes it") otherwise, rather than fixing the item in
+the world where the moving thing would leave it behind. A mounted item with no `host` comes off as any item does.
 
 **Placement rules.** `kit.add_rule(func(ctx) -> String: ...)`: return why `ctx.spot` is refused, or `""`. `ctx` has
 `item`, `spot` (`transform`, `normal`, `space`), `space` and `hit`. Built in: the item's surface kind, not on a loose
@@ -182,8 +207,25 @@ the host body's frame) and `spot.hit` (the hit, with its collider and shape, so 
 roof rack whose shapes are merged into the vehicle body). Rules (`add_rule`) run first, then the host's
 `accepts_placement()`. Unless the hit or a frame provider gives a frame, the host body's basis is the frame, so the
 surface test and the grid follow a tilted vehicle. A spot on a fixed item still attaches to that item (no host). With
-no host registered nothing changes. Hosts may later also answer `can_remove(item) -> String` and
-`remove_item(item) -> bool` for items they own (`item.host`); the kit doesn't ask yet.
+no host registered nothing changes.
+
+**Removal from hosts.** For a mounted item a host owns (`item.host`), removal mode asks the host, through two optional
+methods next to the placement ones:
+
+```gdscript
+# Optional: "" lets it come off, anything else refuses (shown as the prompt).
+func can_remove(item: ItemInstance) -> String:
+	return "Take the light off the roof rack first" if has_light_on_rack() else ""
+
+# Optional: let go of it (free your nodes for it); true if you did. The kit then takes it into the hand
+# (kit.pick_up(), so item_picked_up fires). False leaves it mounted.
+func remove_item(item: ItemInstance) -> bool:
+	(item.data.node as Node).queue_free()
+	return true
+```
+
+A host without `can_remove()` always lets its items come off; without `remove_item()` the kit just takes them (free
+your nodes on `item_picked_up`). For a member of a mounted group, the group root's host is asked about the member.
 
 **The placement ghost.** `kit.show_ghost(item, t, valid, space = null)` / `kit.hide_ghost()` / `kit.ghost()` work as
 they always did: one ownerless preview at `t` in the space's `visual_parent`. Each carrier shows its own with
@@ -263,7 +305,8 @@ error or warning mentioning portals or travelers.
 | `carry_math_check` | Hold point, clear of body, swing and throw, tap vs hold |
 | `runtime_check` | Spawn, pick up, drop, throw, place; spots and rules; a second `World3D` space; rays through a passage |
 | `placement_host_check` | Placement hosts on a moving, tilted `RigidBody3D` through the carrier's controls: no host unchanged (and left behind), rules then host refusals, a refused hand-over kept in the hand, turn/wheel/grid, the item riding the body; a host body inside a moved, turned space (`ItemSpace.cast()` hits); `mount`/`spawn_mounted` host |
-| `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events; with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
+| `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events (E leaves a fixed item where it is); with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
+| `removal_check` | Removal mode through the viewport's input: off, E takes loose items only and the game sees left mouse; on, the game doesn't; hold progress, early release and looking away cancel; fixed (with what's on it), attached and host-mounted items come off; a host's refusal is the prompt; `remove_item()` false keeps it; right mouse and a full hand leave the mode; another peer's carrier ignores F; `tag_item_nodes()`, spots on mounted items, a mounted group's member |
 | `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |
 | `demo_check` | The demo scene |
 

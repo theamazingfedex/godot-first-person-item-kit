@@ -9,7 +9,8 @@ extends SceneTree
 ## - holding primary for a second and letting go throws it along the view,
 ##   charged (item_thrown fires);
 ## - place_mode shows a valid ghost on the floor, and primary places it there
-##   as a fixed item;
+##   as a fixed item; E then leaves that fixed item where it is (E picks up
+##   loose items only; fixed ones come off in removal mode);
 ## - all of the above ran offline (every node its own authority: single-player
 ##   is unchanged); then, with a multiplayer peer (ENet server, or the offline
 ##   peer if it can't bind), a carrier whose authority is another peer ignores
@@ -91,6 +92,10 @@ func _physics_process(_delta: float) -> bool:
 		expect(_item.state == ItemInstance.State.FIXED and _item.body.position.distance_to(spot.transform.origin) < 1e-4,
 			"placed at the spot")
 		expect(_carrier.kit.ghost() == null and _carrier.held == null, "the ghost goes")
+		# E picks up loose items only (a fixed one comes off in removal mode).
+		_action("interact", true)
+		expect(_carrier.held == null and _item.state == ItemInstance.State.FIXED, "E leaves a fixed item where it is")
+		_carrier.kit.drop(_item, _item.body.transform)
 	elif _frame == 133:
 		expect(_carrier.is_multiplayer_authority(), "offline, the carrier is its own authority")
 		_peer = ENetMultiplayerPeer.new()
@@ -104,7 +109,7 @@ func _physics_process(_delta: float) -> bool:
 		_carrier.prompt = ""
 		_action("interact", true)
 		_action("interact", false)
-		expect(_carrier.held == null and _item.state == ItemInstance.State.FIXED,
+		expect(_carrier.held == null and _item.state == ItemInstance.State.LOOSE,
 			"a carrier owned by another peer ignores interact")
 	elif _frame == 140:
 		expect(_carrier.prompt == "", "a carrier owned by another peer skips its per-step work")

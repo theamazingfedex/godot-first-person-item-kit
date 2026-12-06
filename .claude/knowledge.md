@@ -97,7 +97,16 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `surface_frame` falls back to the host body's basis (in hit-space coordinates) after `hit.frame` and providers.
     `place()` with `spot.host`: `host.place_item(item, spot)`; true → `item_placed`; false → nothing changes.
     `ItemCarrier.place_held()` decides success by the item's state (still HELD in its hand → `held` restored, still
-    placing, returns false). Removal (#16) will add `can_remove(item)` / `remove_item(item)` on the same hosts.
+    placing, returns false). `placement_host_for` first checks the hit item: a MOUNTED group whose `host` is a
+    registered host → that host (a mounted item's own body needn't be under the host body). A spot on a MOUNTED item
+    with no host is refused "Nothing here takes it" (fixing it in the world would leave it behind).
+  - Removal (#16): `removal_refusal(item) -> String` ("" = may come off; LOOSE/HELD get a reason; a MOUNTED group
+    asks `root.host.can_remove(item)` if the method exists, about the aimed member). `take_off(item, hand) -> bool`:
+    MOUNTED → `root.host.remove_item(item)` if it exists (false → stays), then `pick_up()` (FIXED/ATTACHED: the
+    normal detach + pick-up with what's on it). Both host methods optional (no method = allowed / kit just takes it).
+    `_kit_rebuild` of a MOUNTED root (detaching a member) builds no nodes, keeps `host`. Static
+    `tag_item_nodes(node, item)` sets meta `item` on node + all descendants so `item_from_hit` finds host-built
+    nodes; never tag the host's own body.
   - Placement ghosts (#14): `show_ghost(item, t, valid, space = null)`, `hide_ghost()`, `ghost()` keep main's
     **exact signatures** (adding even optional params makes old-signature overrides in subclasses a parse error on
     4.8); owned variants `show_owned_ghost(ghost_owner, item, t, valid, space = null, host = null)`,
@@ -157,11 +166,20 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 - **`ItemCarrier`** (Node, child of a CharacterBody3D or RigidBody3D): set `eye`; `ghost_owner()` (see ghosts). `_ready` adds missing input actions
   and finds the kit; makes `hand` under `eye` at `ItemCarryMath.HAND_POSITION`. Verbs: `gaze(distance, areas :=
   false)` (`areas`: also hit `Area3D`s, through passages too; the kit's own verbs never pass it),
-  `pick_up_aimed()`, `take(item)`, `release(extra_speed, thrown)`, `drop_spot()` (hold point, kept clear of the
+  `pick_up_aimed()` (**LOOSE only**: takes `root_of(item)` if LOOSE; since #16 E no longer takes FIXED/ATTACHED/
+  MOUNTED), `aimed_item()`, `take(item)` (turns removal mode off), `take_off(item)` (kit.take_off into `hand`,
+  sets `held`, removal off, `item_removed_by_hand`), `set_removing(on)` (only with empty, usable hands),
+  `removal_hold_seconds()` (`removal_hold_time` export, <0 = setting), `removal_target()`, `release(extra_speed, thrown)`, `drop_spot()` (hold point, kept clear of the
   body, pulled in front of obstacles, mapped across passages, velocity = carrier + swing throw), `set_placing()`,
-  `placement_spot()`, `place_held()`, `charged_speed()`. Input: interact (E) pick/drop; primary (LMB) click = drop,
+  `placement_spot()`, `place_held()`, `charged_speed()`. Input: interact (E) pick up LOOSE / drop; primary (LMB) click = drop,
   hold > `throw_hold_time` then release = charged throw; place_mode (F); place_rotate (R, quarter turn);
-  place_further/closer (wheel); place_grid (G); place_cancel (RMB). Override for hosts: `carrier_space()`,
+  place_further/closer (wheel); place_grid (G); place_cancel (RMB, also leaves removal mode). remove_mode (F too:
+  checked first with `held == null`, so F while holding stays place_mode): removal mode `removing`; while on (or while
+  the press that started a hold is down, `_removal_press`) primary press/release go to the removal hold and are
+  consumed (`set_input_as_handled`); per step `_removal_aimed` (one gaze, shared with the prompt) must stay the
+  target or the hold cancels; `removal_progress` (setter emits `removal_progress_changed`); at the hold time
+  `take_off()`. Removal turns off when the hand fills (also a per-step guard). Signals `removal_mode_changed`,
+  `item_removed_by_hand`. Override for hosts: `carrier_space()`,
   `eye_transform()` (in carrier_space coordinates), `exclude()` (default `kit.body_rids(body)`),
   `carrier_velocity()`, `can_use_hands()`. `_unhandled_input` and `_physics_process` return early unless
   `is_multiplayer_authority()` (offline every node is its own authority, so single-player is unchanged; a game gives
@@ -175,7 +193,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 
 `catalog/roots` `["res://items"]` · `visuals/builder_script` `""` · `physics/static_mask` 1 · `physics/item_layer` 4 ·
 `physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
-place_further, place_closer, place_grid, place_cancel}` = action **names** (`item_kit_*`). Missing actions are added
+place_further, place_closer, place_grid, place_cancel, remove_mode}` = action **names** (`item_kit_*`; remove_mode
+also F) · `interaction/removal_hold_time` 0.75. Missing actions are added
 to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
 `DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
 
@@ -235,7 +254,9 @@ RigidBody3D via carrier input: no host unchanged and left behind, rule then host
 R/wheel/G, rides the body, host recorded/cleared), `ghost` (no owner/host unchanged, owner follows, host-locked on
 a moving rolled body, host not drawn falls through, two carriers two ghosts, hide one keeps the other,
 hide_ghost() hides owned ones, ghost() most recent, null ghost_owner() falls back, old-signature overrides compile),
-`portal_bridge`, `demo`.
+`removal` (removal mode via `root.push_input`, F sent as a real key since place_mode/remove_mode share it; a game
+listener node added before the player checks primary is consumed; fixed/attached/host-mounted, refusals,
+cancels, authority, `tag_item_nodes`, mounted-group member), `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
 
