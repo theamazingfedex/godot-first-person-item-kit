@@ -19,6 +19,9 @@ extends SceneTree
 ## - The mounted crate: the host's can_remove() reason is the prompt and the
 ##   hold makes no progress; a host whose remove_item() returns false keeps
 ##   it (still in removal mode); then the host lets go and it's in the hand.
+## - Placement ghosts: none in removal mode or after a removal; a ghost
+##   left by an item freed from the hand while placing goes when F turns
+##   removal mode on.
 ## - place_cancel leaves removal mode; E on a loose item in removal mode picks
 ##   it up and leaves removal mode; a carrier owned by another peer ignores F.
 ## - API: tag_item_nodes() makes item_from_hit() name a mounted item; a spot
@@ -67,7 +70,7 @@ func _initialize() -> void:
 	_steps = [_setup, _start, _off_checks, _off_hold_done, _f_while_holding, _removal_on, _hold_mid,
 		_release_early, _press_again, _look_away, _look_back, _released, _remove_fixed, _removed_fixed,
 		_remove_attached, _removed_attached, _mounted_refused, _mounted_refused_done, _mounted_kept,
-		_mounted_kept_done, _mounted_taken, _cancel_and_e, _e_done, _authority, _authority_back, _api, _finish]
+		_mounted_kept_done, _mounted_taken, _cancel_and_e, _e_done, _ghost_shown, _ghost_orphaned, _authority, _authority_back, _api, _finish]
 
 
 func _physics_process(_delta: float) -> bool:
@@ -151,6 +154,7 @@ func _f_while_holding() -> void:
 func _removal_on() -> void:
 	_press_f()
 	expect(_carrier.removing and _modes == [true], "F with an empty hand: removal mode on")
+	expect(not _carrier.placing and _kit.ghost() == null, "no ghost in removal mode")
 	_listener.seen.clear()
 	_down("primary")
 	expect(_listener.seen.is_empty(), "removal mode: the game doesn't see primary")
@@ -205,6 +209,7 @@ func _remove_fixed() -> void:
 	expect(_removed == [_base_a], "item_removed_by_hand fired")
 	expect(not _carrier.removing and _modes == [true, false], "removal mode turned off (the hand is full)")
 	expect(_progress_max > 0.99 and _carrier.removal_progress == 0.0, "progress reached 1, then reset")
+	expect(not _carrier.placing and _kit.ghost() == null, "taking an item off shows no placement ghost")
 	_listener.seen.clear()
 	_up("primary")
 	expect(_listener.seen.is_empty(), "the release of the removing press is the carrier's too")
@@ -290,7 +295,24 @@ func _cancel_and_e() -> void:
 
 func _e_done() -> void:
 	expect(_carrier.held == _loose and not _carrier.removing, "E in removal mode picks up a loose item; mode off")
-	_put_away()
+	_look_at_item(_base_b, 0.15)
+	_press_f()
+
+
+# Placement ghosts and removal mode: a ghost shown for an item that then goes
+# from the hand without it letting go must not outlive the switch to removal.
+func _ghost_shown() -> void:
+	expect(_carrier.placing and _kit.owned_ghost(_player) != null,
+		"negative control: placing shows the carrier's owned ghost")
+	_kit.remove(_loose) # freed from outside: the hand never let go
+
+
+func _ghost_orphaned() -> void:
+	expect(_carrier.held == null, "the carrier notices its item went")
+	_press_f()
+	expect(_carrier.removing and not _carrier.placing, "F then turns removal mode on and placement off")
+	expect(_kit.owned_ghost(_player) == null and _kit.ghost() == null, "no stale ghost in removal mode")
+	_press_f()
 
 
 func _authority() -> void:
