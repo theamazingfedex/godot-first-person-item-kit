@@ -4,7 +4,8 @@ extends RefCounted
 ## folders in the project setting item_kit/catalog/roots (default
 ## res://items; sub-folders included). Adding an item is saving its
 ## definition there; nothing has to be registered in code. Definitions made
-## in code (with an id_override) can be added with register().
+## in code (with an id_override) can be added with register(); they stay
+## across reload() until unregister() or clear().
 ##
 ## Ids are file names (or id_override), so they must be unique across the
 ## folders; a duplicate is reported and the first one found (alphabetically
@@ -13,6 +14,9 @@ extends RefCounted
 static var _by_id := {}
 static var _all: Array[ItemDefinition] = []
 static var _loaded := false
+## Definitions added with register(), by id, added again after every scan.
+## Held in another script: ItemCatalog.reload() resets this one's static vars.
+const _Registered := preload("res://addons/item_kit/data/item_catalog_registered.gd")
 
 
 ## The item with this id (its file name), or null.
@@ -46,18 +50,20 @@ static func categories() -> Array[ItemCategory]:
 	return out
 
 
-## Forgets every item (when the game quits); they're found again on next use.
+## Forgets every item (when the game quits), registered ones too; the found
+## ones are found again on next use.
 static func clear() -> void:
 	for def in _all:
 		def.reset_cache()
 	_loaded = false
 	_by_id.clear()
 	_all.clear()
+	_Registered.defs.clear()
 
 
 ## Adds a definition made at run time (one with an id_override, or loaded
 ## from a file outside the folders). False, with a warning, if its id is
-## taken or it has no model.
+## taken or it has no model. It stays across reload() until unregister().
 static func register(def: ItemDefinition) -> bool:
 	_ensure_loaded()
 	if def == null or def.id.is_empty() or _by_id.has(def.id):
@@ -66,18 +72,22 @@ static func register(def: ItemDefinition) -> bool:
 	if def.scene == null and def.generator == null:
 		push_warning("Can't register item %s: it has no scene or generator" % def.id)
 		return false
+	_Registered.defs[def.id] = def
 	_by_id[def.id] = def
 	_all.append(def)
 	_sort()
 	return true
 
 
-## Removes an item by id (registered or found). False if there's none.
+## Removes an item by id (registered or found). False if there's none. A
+## found one comes back on reload(); a registered one doesn't.
 static func unregister(id: String) -> bool:
 	_ensure_loaded()
 	var def: ItemDefinition = _by_id.get(id)
 	if def == null:
 		return false
+	if _Registered.defs.get(id) == def:
+		_Registered.defs.erase(id)
 	_by_id.erase(id)
 	_all.erase(def)
 	return true
@@ -88,7 +98,11 @@ static func roots() -> PackedStringArray:
 	return PackedStringArray(ItemKitSettings.value("catalog/roots"))
 
 
-## Looks again (for tools and tests that add items while running).
+## Looks again (for tools and tests that add items while running). Items
+## added with register() are kept.
+## Note: called as `ItemCatalog.reload()`, Godot runs Script.reload() on this
+## script instead of this function; that resets every static var here, which
+## has the same effect (the next use rescans and re-adds registered items).
 static func reload() -> void:
 	_loaded = false
 	_by_id.clear()
@@ -118,6 +132,18 @@ static func _ensure_loaded() -> void:
 			continue
 		_by_id[def.id] = def
 		_all.append(def)
+	# Registered items were accepted when added, so they win over a file found
+	# since with the same id.
+	for id: String in _Registered.defs:
+		var def: ItemDefinition = _Registered.defs[id]
+		var found: ItemDefinition = _by_id.get(id)
+		if found != null and found != def:
+			push_warning("Item %s is registered and also found at %s; using the registered one" % [id,
+				found.resource_path])
+			_all.erase(found)
+		if found != def:
+			_by_id[id] = def
+			_all.append(def)
 	_sort()
 
 
