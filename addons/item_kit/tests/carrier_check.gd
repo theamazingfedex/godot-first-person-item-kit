@@ -3,6 +3,7 @@ extends SceneTree
 ## project adopts it (one node, `eye` set), with no ItemKit placed by hand
 ## (ItemKit.of() makes one). Driven by input events:
 ## - its default input actions exist once it's ready;
+## - gaze(areas = true) hits an Area3D in view (a host's interaction area);
 ## - interact picks up the item looked at (it goes into the hand);
 ## - a click of primary drops it where it's shown, without a throw's speed;
 ## - holding primary for a second and letting go throws it along the view,
@@ -16,7 +17,8 @@ extends SceneTree
 ##   given back to the local peer, the same input picks the item up.
 ## Negative controls: the clicked drop is much slower along the view than the
 ## throw; before place_mode no ghost is shown; interact with nothing in view
-## picks nothing up; the local-authority carrier does pick up and prompt, so
+## picks nothing up; the default gaze goes past the Area3D (and interact
+## doesn't pick it); the local-authority carrier does pick up and prompt, so
 ## the remote one's silence isn't just nothing in view.
 ##   godot --headless --path <clean project> --script res://addons/item_kit/tests/carrier_check.gd
 
@@ -30,6 +32,7 @@ var _item: ItemInstance
 var _thrown := []
 var _press_frame := -1
 var _peer: ENetMultiplayerPeer
+var _area: Area3D
 
 
 func expect(ok: bool, what: String) -> void:
@@ -50,9 +53,13 @@ func _physics_process(_delta: float) -> bool:
 		_item = kit.spawn(_crate, Transform3D(Basis.IDENTITY, Vector3(0, 0, -1.9)))
 		kit.item_thrown.connect(func(i: ItemInstance, v: Vector3) -> void: _thrown.append([i, v]))
 	elif _frame == 30:
-		_look(0.0)  # level: nothing in reach
+		_look(0.0)  # level: nothing in reach but an Area3D
+		var area_hit := _carrier.gaze(5.0, true)
+		expect(not area_hit.is_empty() and area_hit.collider == _area, "gaze(areas = true) hits the Area3D")
+		expect(_carrier.gaze(5.0).is_empty(), "negative control: the default gaze goes past the Area3D")
 		_action("interact", true)
 		expect(_carrier.held == null, "negative control: nothing in view, nothing picked up")
+		_area.queue_free()
 		_look(-40.0)  # then down at the crate, well before the click (no flick)
 	elif _frame == 62:
 		_action("interact", true)
@@ -144,6 +151,14 @@ func _setup() -> void:
 	_carrier.eye = _camera
 	_player.add_child(_carrier)
 	root.add_child(_player)
+	_area = Area3D.new()
+	var area_shape := CollisionShape3D.new()
+	var area_box := BoxShape3D.new()
+	area_box.size = Vector3(0.4, 0.4, 0.4)
+	area_shape.shape = area_box
+	_area.add_child(area_shape)
+	_area.position = Vector3(0, 1.6, -2.5)
+	root.add_child(_area)
 	_crate = ItemDefinition.new()
 	_crate.display_name = "crate"
 	_crate.id_override = &"crate"

@@ -43,14 +43,16 @@ func space_state() -> PhysicsDirectSpaceState3D:
 
 ## The first thing between two points in this space (its coordinates), as
 ## a physics hit dictionary with `space` set; {} for nothing. `mask` -1 uses
-## interact_mask. Override for a space whose rays should also find things
-## kept in another physics world.
-func cast(from: Vector3, to: Vector3, exclude: Array[RID] = [], mask := -1) -> Dictionary:
+## interact_mask. `areas` true lets the ray hit Area3Ds too (bodies only by
+## default). Override for a space whose rays should also find things kept in
+## another physics world (keep this signature, `areas` included).
+func cast(from: Vector3, to: Vector3, exclude: Array[RID] = [], mask := -1, areas := false) -> Dictionary:
 	var state := space_state()
 	if from.is_equal_approx(to) or state == null:
 		return {}
 	var query := PhysicsRayQueryParameters3D.create(from, to, interact_mask if mask < 0 else mask)
 	query.exclude = exclude
+	query.collide_with_areas = areas
 	var hit := state.intersect_ray(query)
 	if not hit.is_empty():
 		hit.space = self

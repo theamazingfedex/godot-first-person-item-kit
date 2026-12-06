@@ -22,24 +22,26 @@ const MAX_HOPS := 4
 ## through the kit's passages: the physics hit dictionary plus `space`
 ## (where it is; position and normal are in its coordinates), `through` (the
 ## Transform3D from the start's coordinates to its space's) and `distance`
-## (along the ray, through passages). {} for nothing.
+## (along the ray, through passages). {} for nothing. `areas` true lets
+## every stretch hit Area3Ds too (bodies only by default).
 static func cast(kit: ItemKit, space: ItemSpace, from: Vector3, to: Vector3, exclude: Array[RID] = [],
-		mask := -1) -> Dictionary:
-	return trace(kit, space, from, to, exclude, mask).hit
+		mask := -1, areas := false) -> Dictionary:
+	return trace(kit, space, from, to, exclude, mask, areas).hit
 
 
 ## As cast(), and where the ray ends: {hit, space, through, end}, with
 ## `space`, `through` and `end` (in that space's coordinates) for the hit
 ## when there is one, else for the end of the ray.
 static func trace(kit: ItemKit, space: ItemSpace, from: Vector3, to: Vector3, exclude: Array[RID] = [],
-		mask := -1) -> Dictionary:
+		mask := -1, areas := false) -> Dictionary:
 	var passages: Array[ItemPassage] = kit.passages if kit != null else []
-	return trace_through(passages, space, from, to, exclude, mask, kit)
+	return trace_through(passages, space, from, to, exclude, mask, kit, areas)
 
 
 ## As trace(), through a given list of passages (no ItemKit needed).
+## `areas` comes after `kit` so older positional calls still work.
 static func trace_through(passages: Array[ItemPassage], space: ItemSpace, from: Vector3, to: Vector3,
-		exclude: Array[RID] = [], mask := -1, kit: ItemKit = null) -> Dictionary:
+		exclude: Array[RID] = [], mask := -1, kit: ItemKit = null, areas := false) -> Dictionary:
 	var through := Transform3D.IDENTITY
 	var a := from
 	var b := to
@@ -50,7 +52,7 @@ static func trace_through(passages: Array[ItemPassage], space: ItemSpace, from: 
 	var best_distance := INF
 	for hop in MAX_HOPS + 1:
 		var length := a.distance_to(b)
-		var hit := here.cast(a, b, exclude, mask)
+		var hit := here.cast(a, b, exclude, mask, areas)
 		var hit_distance := INF if hit.is_empty() else a.distance_to(hit.position)
 		# The nearest opening this stretch goes through before its hit.
 		var crossing := {}
@@ -101,5 +103,6 @@ static func trace_through(passages: Array[ItemPassage], space: ItemSpace, from: 
 
 ## The first thing between two points in one space only, with `space` set;
 ## {} for nothing (see ItemSpace.cast()).
-static func cast_in(space: ItemSpace, from: Vector3, to: Vector3, exclude: Array[RID] = [], mask := -1) -> Dictionary:
-	return space.cast(from, to, exclude, mask)
+static func cast_in(space: ItemSpace, from: Vector3, to: Vector3, exclude: Array[RID] = [], mask := -1,
+		areas := false) -> Dictionary:
+	return space.cast(from, to, exclude, mask, areas)

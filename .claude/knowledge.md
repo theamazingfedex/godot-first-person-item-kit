@@ -107,21 +107,25 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 - **`ItemSpace`** (RefCounted): only needed for a level part simulated in its **own World3D** (SubViewport with
   `own_world_3d`; note its `world_3d` property stays null, compare `get_world_3d()` of nodes instead). Fields
   `id`, `body_parent` (in that world; its coordinates are the space's), `visual_parent` (in the drawn scene),
-  `static_mask`, `item_layer`, `interact_mask`. Overridable: `cast(from, to, exclude, mask)` (a space whose rays also
-  see things kept elsewhere), `frame()`, `frame_point_velocity()`. `space_state()` returns null outside the tree.
+  `static_mask`, `item_layer`, `interact_mask`. Overridable: `cast(from, to, exclude, mask, areas := false)` (a
+  space whose rays also see things kept elsewhere; `areas` sets `collide_with_areas`; an override must keep this
+  exact 5-argument signature), `frame()`, `frame_point_velocity()`. `space_state()` returns null outside the tree.
 - **`ItemPassage`** (the one portal/opening interface): `crossing(space, from, to, max_t, entered)` →
   `{t, space, through}` (0 < t ≤ max_t; `through` maps this side's coordinates to the far side's; **ignore the opening
   in `entered`**, the crossing that brought the ray here, so float error can't re-cross it); `extra_hit(kit, space,
   from, to, own)` → a hit nearer than `own` along this stretch, with `hop_distance` and, if in another space, `space`
   and `through_from_hop`; `step(kit, delta)` per physics tick (hand loose items across separate worlds with
   `move_to_space`). Register with `kit.add_passage()`.
-- **`ItemRay`** (static): `cast(kit, space, from, to, exclude, mask)`, `trace(...)` → `{hit, space, through, end}`,
-  `trace_through(passages, ...)` (no kit). Per hop: cast in the space; the nearest passage crossing counts only if
-  before the hit minus `HIT_SLACK` (2 cm: a surface just past an opening still blocks); the far side is cast from the
-  exact crossing point; extra hits are gathered on every stretch; the nearest hit along the whole ray wins;
-  `MAX_HOPS` 4. Hits carry `space`, `through`, `distance`.
+- **`ItemRay`** (static): `cast(kit, space, from, to, exclude, mask, areas)`, `trace(...)` → `{hit, space, through,
+  end}`, `trace_through(passages, ..., kit, areas)` (no kit needed; `areas` after `kit` so old positional calls
+  work), `cast_in(space, ..., areas)`. `areas` (default false: bodies only) goes to every stretch's
+  `ItemSpace.cast()`; `ItemPassage.extra_hit()` isn't told about it. Per hop: cast in the space; the nearest passage
+  crossing counts only if before the hit minus `HIT_SLACK` (2 cm: a surface just past an opening still blocks);
+  the far side is cast from the exact crossing point; extra hits are gathered on every stretch; the nearest hit
+  along the whole ray wins; `MAX_HOPS` 4. Hits carry `space`, `through`, `distance`.
 - **`ItemCarrier`** (Node, child of a CharacterBody3D or RigidBody3D): set `eye`. `_ready` adds missing input actions
-  and finds the kit; makes `hand` under `eye` at `ItemCarryMath.HAND_POSITION`. Verbs: `gaze(distance)`,
+  and finds the kit; makes `hand` under `eye` at `ItemCarryMath.HAND_POSITION`. Verbs: `gaze(distance, areas :=
+  false)` (`areas`: also hit `Area3D`s, through passages too; the kit's own verbs never pass it),
   `pick_up_aimed()`, `take(item)`, `release(extra_speed, thrown)`, `drop_spot()` (hold point, kept clear of the
   body, pulled in front of obstacles, mapped across passages, velocity = carrier + swing throw), `set_placing()`,
   `placement_spot()`, `place_held()`, `charged_speed()`. Input: interact (E) pick/drop; primary (LMB) click = drop,
