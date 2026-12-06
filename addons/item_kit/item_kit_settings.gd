@@ -28,6 +28,8 @@ static var DEFAULTS := {
 	# Hook up to Impossible Portals (addons/impossible_portals) when the
 	# project has it.
 	"bridges/impossible_portals": true,
+	# How long primary is held on an item, in removal mode, to take it off (s).
+	"interaction/removal_hold_time": 0.75,
 	# Action names of the verbs.
 	"input/interact": "item_kit_interact",
 	"input/primary": "item_kit_primary",
@@ -37,6 +39,7 @@ static var DEFAULTS := {
 	"input/place_closer": "item_kit_place_closer",
 	"input/place_grid": "item_kit_place_grid",
 	"input/place_cancel": "item_kit_place_cancel",
+	"input/remove_mode": "item_kit_remove_mode",
 }
 
 ## Default bindings of the default actions: a Key, or a MouseButton (as
@@ -50,6 +53,9 @@ const DEFAULT_BINDINGS := {
 	"input/place_closer": {mouse = MOUSE_BUTTON_WHEEL_DOWN},
 	"input/place_grid": KEY_G,
 	"input/place_cancel": {mouse = MOUSE_BUTTON_RIGHT},
+	# F too: removal mode is only with an empty hand, placement mode only
+	# while carrying.
+	"input/remove_mode": KEY_F,
 }
 
 

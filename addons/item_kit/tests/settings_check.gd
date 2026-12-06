@@ -50,6 +50,9 @@ func _initialize() -> void:
 		and (primary[0] as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT, "primary is the left button")
 	var place := InputMap.action_get_events(&"item_kit_place_mode")
 	expect(place.size() == 1 and (place[0] as InputEventKey).physical_keycode == KEY_F, "place mode is F")
+	var remove := InputMap.action_get_events(&"item_kit_remove_mode")
+	expect(remove.size() == 1 and (remove[0] as InputEventKey).physical_keycode == KEY_F, "removal mode is F")
+	expect(is_equal_approx(ItemKitSettings.value("interaction/removal_hold_time"), 0.75), "removal hold time 0.75 s")
 	# Ensuring twice adds nothing.
 	expect(ItemKitSettings.ensure_input_actions().is_empty(), "second ensure adds nothing")
 	ProjectSettings.set_setting("item_kit/input/interact", null)

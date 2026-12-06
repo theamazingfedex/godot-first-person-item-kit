@@ -4,7 +4,9 @@ extends Node
 ## up, carry, drop, throw and place items. Add it to the player and set
 ## `eye` to the camera; that's all. Verbs (action names from the
 ## item_kit/input/* settings; missing actions are added with these keys):
-## - interact (E): pick up what you look at; drop what you carry.
+## - interact (E): pick up the LOOSE item you look at (a loose group comes
+##   whole); drop what you carry. Fixed, attached and mounted items don't
+##   come off with E: use removal mode.
 ## - primary (left mouse): a click drops what you carry where it's shown
 ##   (with the camera's swing, so a flick tosses it); holding charges a
 ##   throw, let go to throw. In placement mode, places it.
@@ -12,6 +14,15 @@ extends Node
 ##   place_rotate (R) turns it a quarter, place_further / place_closer
 ##   (wheel) move the spot, place_grid (G) cycles the snap grid,
 ##   place_cancel (right mouse) leaves placement mode.
+## - remove_mode (F too, with an empty hand): removal mode on/off. While
+##   it's on, holding primary on a fixed, attached or mounted item for
+##   item_kit/interaction/removal_hold_time (0.75 s) takes it off (with
+##   what's on it) into the hand; letting go early or looking away cancels
+##   (removal_progress, 0..1, for a HUD). A mounted item's owner may refuse
+##   (its reason is the prompt). Primary's own click is off meanwhile: the
+##   carrier consumes primary's events, so a game's click interactions don't
+##   see them. Removal mode turns off when the hand fills (a removal, or E
+##   on a loose item) and with place_cancel (right mouse).
 ##
 ## In multiplayer, only the peer with multiplayer authority over the carrier
 ## reacts: input and per-step work are skipped elsewhere, so a remote player's
@@ -28,6 +39,14 @@ const PlacementMath = preload("res://addons/item_kit/geometry/placement_math.gd"
 
 ## Says what the carrier can do now ("Click to drop the crate"), for a HUD.
 signal prompt_changed(text: String)
+## Removal mode went on or off.
+signal removal_mode_changed(on: bool)
+## How far the hold taking an item off has got changed (0..1; 0 when
+## cancelled or done), for a HUD.
+signal removal_progress_changed(progress: float)
+## An item was taken off what it was on into the hand (removal mode, or
+## take_off()).
+signal item_removed_by_hand(item: ItemInstance)
 
 ## The camera (or any Node3D) the carrier looks from; -Z is ahead.
 @export var eye: Node3D
@@ -49,6 +68,9 @@ signal prompt_changed(text: String)
 ## the most it can add (m/s).
 @export var swing_strength := 1.0
 @export var swing_limit := 8.0
+## How long primary is held, in removal mode, to take an item off (s).
+## Negative: the item_kit/interaction/removal_hold_time setting (0.75).
+@export var removal_hold_time := -1.0
 
 ## What it carries, or null.
 var held: ItemInstance
@@ -56,6 +78,14 @@ var held: ItemInstance
 var hand: Node3D
 var kit: ItemKit
 var placing := false
+## Removal mode is on (only ever with an empty hand).
+var removing := false
+## How far the hold taking an item off has got (0..1), for a HUD.
+var removal_progress := 0.0:
+	set(value):
+		if value != removal_progress:
+			removal_progress = value
+			removal_progress_changed.emit(value)
 var prompt := "":
 	set(value):
 		if value != prompt:
@@ -70,6 +100,12 @@ var _grid_index := 0
 var _spot := {}
 var _swing := Vector3.ZERO
 var _last_forward := Vector3.ZERO
+# Removal mode: the item looked at (this step), the one being taken off and
+# for how long, and whether the carrier took primary's press.
+var _removal_aimed: ItemInstance
+var _removal_target: ItemInstance
+var _removal_time := 0.0
+var _removal_press := false
 
 
 func _ready() -> void:
@@ -139,16 +175,25 @@ func gaze(distance: float, areas := false) -> Dictionary:
 
 # --- Verbs ---------------------------------------------------------------------------
 
-## Picks up what the eye looks at, if it's an item within reach. True if it
-## did.
+## Picks up what the eye looks at, if it's a LOOSE item within reach (the
+## whole loose group, when it's a member of one). True if it did. Fixed,
+## attached and mounted items come off with removal mode (take_off()).
 func pick_up_aimed() -> bool:
 	if held != null or not can_use_hands():
 		return false
-	var item := kit.item_from_hit(gaze(reach))
-	if item == null or item.state == ItemInstance.State.HELD:
+	var item := aimed_item()
+	if item == null:
 		return false
-	take(item)
+	var group := ItemKit.root_of(item)
+	if group.state != ItemInstance.State.LOOSE:
+		return false
+	take(group)
 	return true
+
+
+## The item the eye looks at within reach, in any state, or null.
+func aimed_item() -> ItemInstance:
+	return kit.item_from_hit(gaze(reach))
 
 
 ## Takes an item into the hand.
@@ -156,6 +201,47 @@ func take(item: ItemInstance) -> void:
 	held = item
 	_hold_distance = 0.0
 	kit.pick_up(item, hand)
+	if removing:
+		set_removing(false)
+
+
+## Takes an item that isn't loose (and what's on it) off what it's on into
+## the empty hand, at once, if it may come off (see ItemKit.take_off(): a
+## mounted item's owner is asked). True if it did: item_removed_by_hand
+## fires and removal mode turns off (the hand is full).
+func take_off(item: ItemInstance) -> bool:
+	if held != null or item == null or not can_use_hands():
+		return false
+	if not kit.take_off(item, hand):
+		return false
+	held = item
+	_hold_distance = 0.0
+	if removing:
+		set_removing(false)
+	item_removed_by_hand.emit(item)
+	return true
+
+
+## Turns removal mode on or off. It goes on only with an empty hand that's
+## free to use (can_use_hands()). Any hold in progress is cancelled.
+func set_removing(on: bool) -> void:
+	var now := on and held == null and can_use_hands()
+	_cancel_removal()
+	if now != removing:
+		removing = now
+		removal_mode_changed.emit(now)
+
+
+## How long primary is held, in removal mode, to take an item off (s).
+func removal_hold_seconds() -> float:
+	if removal_hold_time >= 0.0:
+		return removal_hold_time
+	return float(ItemKitSettings.value("interaction/removal_hold_time"))
+
+
+## The item a removal hold in progress is taking off, or null.
+func removal_target() -> ItemInstance:
+	return _removal_target
 
 
 ## Lets go of what's carried where it's shown, with the carrier's velocity,
@@ -246,6 +332,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			release()
 		else:
 			pick_up_aimed()
+	elif held == null and event.is_action_pressed(ItemKitSettings.action("remove_mode")):
+		set_removing(not removing)
+	elif (removing or _removal_press) and event.is_action(ItemKitSettings.action("primary")):
+		# Removal mode owns primary: its own click (and a game's) is off.
+		if event.is_action_pressed(ItemKitSettings.action("primary")):
+			_removal_press = true
+			_start_removal()
+		elif event.is_action_released(ItemKitSettings.action("primary")):
+			_removal_press = false
+			_cancel_removal()
+		get_viewport().set_input_as_handled()
+	elif removing and event.is_action_pressed(ItemKitSettings.action("place_cancel")):
+		set_removing(false)
 	elif event.is_action_pressed(ItemKitSettings.action("primary")):
 		if placing:
 			place_held()
@@ -289,6 +388,11 @@ func _physics_process(delta: float) -> void:
 		_primary_time += delta
 	if held != null and not is_instance_valid(held.visual):
 		held = null
+	if removing and (held != null or not can_use_hands()):
+		set_removing(false)
+	_removal_aimed = aimed_item() if held == null else null
+	if removing:
+		_update_removal(delta)
 	if placing and held != null:
 		_update_spot()
 	_update_prompt()
@@ -306,6 +410,39 @@ func _carrier_hide_ghost() -> void:
 		kit.hide_owned_ghost(o)
 	else:
 		kit.hide_ghost()
+
+
+# Starts a removal hold on the item looked at, if it may come off.
+func _start_removal() -> void:
+	_cancel_removal()
+	var item := aimed_item()
+	if item != null and ItemKit.root_of(item).state != ItemInstance.State.LOOSE \
+			and kit.removal_refusal(item).is_empty():
+		_removal_target = item
+		_removal_time = 0.0
+
+
+func _cancel_removal() -> void:
+	_removal_target = null
+	_removal_time = 0.0
+	removal_progress = 0.0
+
+
+# Moves a removal hold on: looking away or a refusal cancels it; held long
+# enough, the item comes off into the hand.
+func _update_removal(delta: float) -> void:
+	if _removal_target == null:
+		return
+	if _removal_aimed != _removal_target or not kit.removal_refusal(_removal_target).is_empty():
+		_cancel_removal()
+		return
+	_removal_time += delta
+	var hold := removal_hold_seconds()
+	removal_progress = clampf(_removal_time / maxf(hold, 0.001), 0.0, 1.0)
+	if _removal_time >= hold:
+		var item := _removal_target
+		_cancel_removal()
+		take_off(item)
 
 
 func _update_spot() -> void:
@@ -328,13 +465,28 @@ func _update_prompt() -> void:
 	if held != null and is_instance_valid(held.visual):
 		held.visual.visible = not placing or _spot.is_empty()
 	if held == null:
-		var item := kit.item_from_hit(gaze(reach))
-		prompt = "E: pick up the %s" % item.definition.display_name if item != null else ""
+		prompt = _empty_hand_prompt(_removal_aimed)
 	elif placing:
 		prompt = (_spot.reason if not _spot.is_empty() and not _spot.valid
 			else "Click to place the %s   |   R: turn   |   G: grid" % held.definition.display_name)
 	else:
 		prompt = "Click to drop, hold to throw the %s   |   F: place it" % held.definition.display_name
+
+
+# What an empty hand can do with the item looked at (null: nothing).
+func _empty_hand_prompt(item: ItemInstance) -> String:
+	var loose := item != null and ItemKit.root_of(item).state == ItemInstance.State.LOOSE
+	var what := item.definition.display_name if item != null else ""
+	if not removing:
+		if item == null:
+			return ""
+		return "E: pick up the %s" % what if loose else "F, then hold click: take the %s off" % what
+	if item == null:
+		return "Removal mode: hold click on something to take it off   |   F: done"
+	if loose:
+		return "E: pick up the %s   |   F: leave removal mode" % what
+	var why := kit.removal_refusal(item)
+	return why if not why.is_empty() else "Hold click to take the %s off   |   F: done" % what
 
 
 func _track_swing(delta: float) -> void:
