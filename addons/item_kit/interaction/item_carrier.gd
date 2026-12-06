@@ -114,11 +114,12 @@ func carrier_velocity() -> Vector3:
 	return Vector3.ZERO
 
 
-## The node this carrier's placement ghost moves with (ItemKit.show_ghost()):
-## the body the carrier is a child of, so the ghost keeps up with a player
-## riding what they place onto, and each carrier (split screen) has its own
-## ghost. Null shows it in the space (ownerless, as before). Override to
-## follow another node (the eye, a dedicated node).
+## The node this carrier's placement ghost belongs to and moves with
+## (ItemKit.show_owned_ghost()): the body the carrier is a child of, so the
+## ghost keeps up with a player riding what they place onto, and each carrier
+## (split screen) has its own ghost. Override to follow another node (the
+## eye, a dedicated node). Null: the carrier uses ItemKit.show_ghost() /
+## hide_ghost() as before (one ownerless ghost in the space, no host body).
 func ghost_owner() -> Node3D:
 	return get_parent() as Node3D
 
@@ -204,7 +205,7 @@ func set_placing(on: bool) -> void:
 	placing = on and held != null
 	_spot = {}
 	if not placing and kit != null:
-		kit.hide_ghost(ghost_owner())
+		_carrier_hide_ghost()
 
 
 ## The spot placement mode shows now ({} for none).
@@ -296,7 +297,15 @@ func _physics_process(delta: float) -> void:
 func _exit_tree() -> void:
 	# A ghost on a placement host's body would outlive the carrier.
 	if is_instance_valid(kit) and not kit.is_queued_for_deletion():
-		kit.hide_ghost(ghost_owner())
+		_carrier_hide_ghost()
+
+
+func _carrier_hide_ghost() -> void:
+	var o := ghost_owner()
+	if o != null:
+		kit.hide_owned_ghost(o)
+	else:
+		kit.hide_ghost()
 
 
 func _update_spot() -> void:
@@ -304,10 +313,14 @@ func _update_spot() -> void:
 	var hit := ItemRay.cast(kit, carrier_space(), e.origin, e.origin - e.basis.z * place_distance, exclude())
 	if hit.is_empty():
 		_spot = {}
-		kit.hide_ghost(ghost_owner())
+		_carrier_hide_ghost()
 		return
 	_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
-	kit.show_ghost(held, _spot.transform, _spot.valid, _spot.space, ghost_owner(), _spot.get("host"))
+	var o := ghost_owner()
+	if o != null:
+		kit.show_owned_ghost(o, held, _spot.transform, _spot.valid, _spot.space, _spot.get("host"))
+	else:
+		kit.show_ghost(held, _spot.transform, _spot.valid, _spot.space)
 	held.visual.visible = false
 
 

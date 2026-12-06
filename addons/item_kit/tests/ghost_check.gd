@@ -1,5 +1,5 @@
 extends SceneTree
-## Placement ghost parenting (ItemKit.show_ghost()), headless, with real
+## Placement ghost parenting (ItemKit.show_owned_ghost()), headless, with real
 ## physics. A "truck" (a RigidBody3D, no gravity) is rolled 20° and moves and
 ## turns all along.
 ## - No owner, no host: the ghost hangs from the space's visual_parent at
@@ -14,8 +14,10 @@ extends SceneTree
 ## - Two carriers (two players) each show their own ghost: one locked to the
 ##   truck they aim at (their spot's host), one under its player on the
 ##   ground; one leaving placement mode leaves the other's ghost alone.
-## - ghost()/hide_ghost() without an owner keep working: hide_ghost() hides
-##   them all.
+## - show_ghost()/ghost()/hide_ghost() keep their signatures (a subclass
+##   overriding them with those still compiles): hide_ghost() hides every
+##   ghost, owned ones too; ghost() is the ownerless one, else the most
+##   recently shown; a carrier whose ghost_owner() is null uses show_ghost().
 ## Negative controls: an ownerless ghost at the same spot is left behind by
 ## the truck and doesn't follow the owner; a host in a space whose visuals
 ## aren't on its bodies isn't used (falls through to the owner, then to
@@ -75,7 +77,7 @@ func _physics_process(_delta: float) -> bool:
 		28:
 			_check_two_carriers()
 		31:
-			var ga := _kit.ghost(_player_a)
+			var ga := _kit.owned_ghost(_player_a)
 			var spot := _carrier_a.placement_spot()
 			expect(ga != null and ga.get_parent() == _truck and not spot.is_empty()
 				and ga.transform.is_equal_approx(spot.local_transform),
@@ -83,7 +85,21 @@ func _physics_process(_delta: float) -> bool:
 			expect(ga.global_transform.is_equal_approx(_truck.global_transform * (spot.local_transform as Transform3D)),
 				"A's ghost is where the spot is on the truck")
 			_carrier_a.set_placing(false)
-			expect(_kit.ghost(_player_a) == null and _kit.ghost() == null, "the last ghost goes")
+			expect(_kit.owned_ghost(_player_a) == null and _kit.ghost() == null, "the last ghost goes")
+			_carrier_b.free()
+			_carrier_b = _NoOwnerCarrier.new()
+			_carrier_b.eye = _player_b.get_child(0)
+			_player_b.add_child(_carrier_b)
+		34:
+			_carrier_b.take(_b)
+			_carrier_b.set_placing(true)
+		37:
+			var g := _kit.ghost()
+			expect(g != null and g.get_parent() == _kit and _kit.owned_ghost(null) == g,
+				"ghost_owner() null: the carrier shows the ownerless ghost, in the space")
+			expect(_kit.owned_ghost(_player_b) == null, "negative control: no ghost owned by its body")
+			_carrier_b.set_placing(false)
+			expect(_kit.ghost() == null, "and hides it")
 			_finish()
 			return true
 	return false
@@ -100,8 +116,8 @@ func _check_default_and_owner() -> void:
 	expect(_kit.ghost() == g0, "an update keeps the node")
 	# An owner: under it, at t in its frame, and it moves with it.
 	var t1 := Transform3D(Basis(Vector3.RIGHT, 0.2), Vector3(1, 0, -2))
-	_kit.show_ghost(_a, t1, true, null, _rider)
-	var g1 := _kit.ghost(_rider)
+	_kit.show_owned_ghost(_rider, _a, t1, true, null)
+	var g1 := _kit.owned_ghost(_rider)
 	expect(g1 != null and g1 != g0 and g1.get_parent() == _rider, "with an owner: a ghost of its own, under it")
 	expect(g1 != null and g1.global_transform.is_equal_approx(t1), "where t is")
 	expect(_kit.ghost() == g0 and is_instance_valid(g0), "the ownerless ghost is still there")
@@ -110,10 +126,40 @@ func _check_default_and_owner() -> void:
 	var moved := _rider.global_transform * before.affine_inverse()
 	expect(g1.global_transform.is_equal_approx(moved * t1), "it moves with its owner")
 	expect(g0.global_transform.is_equal_approx(t0), "negative control: the ownerless ghost stays")
+	expect(_kit.owned_ghost(null) == g0, "owned_ghost(null) is the ownerless one")
 	# Hiding one owner's ghost keeps the other.
-	_kit.hide_ghost(_rider)
-	expect(_kit.ghost(_rider) == null and _kit.ghost() == g0, "hide_ghost(owner) hides only that one")
+	_kit.hide_owned_ghost(_rider)
+	expect(_kit.owned_ghost(_rider) == null and _kit.ghost() == g0, "hide_owned_ghost(owner) hides only that one")
+	# ghost() with no ownerless ghost: the most recently shown.
+	_kit.hide_owned_ghost(null)
+	expect(_kit.ghost() == null and g0.is_queued_for_deletion(),
+		"hide_owned_ghost(null) hides the ownerless one")
+	var other := Node3D.new()
+	root.add_child(other)
+	_kit.show_owned_ghost(_rider, _a, t1, true)
+	_kit.show_owned_ghost(other, _a, t1, false)
+	expect(_kit.ghost() == _kit.owned_ghost(other), "ghost(): the most recently shown")
+	_kit.show_owned_ghost(_rider, _a, t1, true)
+	expect(_kit.ghost() == _kit.owned_ghost(_rider), "... updates count as shown")
 	_kit.hide_ghost()
+	expect(_kit.ghost() == null and _kit.owned_ghost(_rider) == null and _kit.owned_ghost(other) == null,
+		"hide_ghost() hides the owned ghosts too")
+	other.queue_free()
+	_check_old_signatures()
+
+
+func _check_old_signatures() -> void:
+	var script := GDScript.new()
+	script.source_code = "\n".join([
+		"extends ItemKit",
+		"func show_ghost(item: ItemInstance, t: Transform3D, valid: bool, space: ItemSpace = null) -> void:",
+		"\tsuper(item, t, valid, space)",
+		"func hide_ghost() -> void:",
+		"\tsuper()",
+		"func ghost() -> Node3D:",
+		"\treturn super()",
+		""])
+	expect(script.reload() == OK, "a subclass overriding the old show_ghost/hide_ghost/ghost still compiles")
 
 
 func _check_apart_space() -> void:
@@ -132,13 +178,13 @@ func _check_apart_space() -> void:
 	var host := _Host.new(host_body)
 	_kit.add_placement_host(host)
 	var t := Transform3D(Basis.IDENTITY, Vector3(0.3, 0, 0.2))
-	_kit.show_ghost(_a, t, true, space, _rider, host)
-	var g := _kit.ghost(_rider)
+	_kit.show_owned_ghost(_rider, _a, t, true, space, host)
+	var g := _kit.owned_ghost(_rider)
 	expect(g != null and g.get_parent() == _rider,
 		"negative control: a host whose body isn't drawn is passed over for the owner")
 	expect(g != null and g.global_transform.is_equal_approx(visual_parent.global_transform * t),
 		"the owner's ghost is where visual_parent puts t")
-	_kit.show_ghost(_a, t, true, space, null, host)
+	_kit.show_owned_ghost(null, _a, t, true, space, host)
 	expect(_kit.ghost().get_parent() == visual_parent and _kit.ghost().transform.is_equal_approx(t),
 		"no owner either: in visual_parent, as before")
 	_kit.hide_ghost()
@@ -156,10 +202,10 @@ func _start_host() -> void:
 	if _spot.get("host") != _host:
 		return
 	# Through the owner path first, then onto the host: one node, reparented.
-	_kit.show_ghost(_a, _spot.transform, true, _spot.space, _rider)
-	var g := _kit.ghost(_rider)
-	_kit.show_ghost(_a, _spot.transform, true, _spot.space, _rider, _spot.host)
-	_host_ghost = _kit.ghost(_rider)
+	_kit.show_owned_ghost(_rider, _a, _spot.transform, true, _spot.space)
+	var g := _kit.owned_ghost(_rider)
+	_kit.show_owned_ghost(_rider, _a, _spot.transform, true, _spot.space, _spot.host)
+	_host_ghost = _kit.owned_ghost(_rider)
 	expect(_host_ghost == g and _host_ghost.get_parent() == _truck, "with a host: reparented under its body")
 	expect(_host_ghost.transform.is_equal_approx(_spot.local_transform), "at spot.local_transform")
 	expect(_host_ghost.global_transform.is_equal_approx(_spot.transform), "where the spot is")
@@ -188,8 +234,8 @@ func _check_host_locked() -> void:
 
 
 func _check_two_carriers() -> void:
-	var ga := _kit.ghost(_player_a)
-	var gb := _kit.ghost(_player_b)
+	var ga := _kit.owned_ghost(_player_a)
+	var gb := _kit.owned_ghost(_player_b)
 	expect(ga != null and gb != null and ga != gb, "two carriers: two ghosts")
 	var sa := _carrier_a.placement_spot()
 	expect(sa.get("host") == _host and ga != null and ga.get_parent() == _truck,
@@ -200,8 +246,8 @@ func _check_two_carriers() -> void:
 	expect(gb != null and gb.global_transform.is_equal_approx(sb.transform), "B's ghost is where its spot is")
 	expect(not _a.visual.visible and not _b.visual.visible, "both held items hide")
 	_carrier_b.set_placing(false)
-	expect(_kit.ghost(_player_b) == null, "B leaves placement mode: its ghost goes")
-	expect(_kit.ghost(_player_a) == ga and is_instance_valid(ga) and not ga.is_queued_for_deletion(),
+	expect(_kit.owned_ghost(_player_b) == null, "B leaves placement mode: its ghost goes")
+	expect(_kit.owned_ghost(_player_a) == ga and is_instance_valid(ga) and not ga.is_queued_for_deletion(),
 		"negative control: A's ghost stays")
 	_carrier_b.release()
 
@@ -279,6 +325,12 @@ func _add_box(body: Node3D, at: Vector3, size: Vector3) -> void:
 	cs.shape = b
 	cs.position = at
 	body.add_child(cs)
+
+
+# A carrier whose ghost has no owner (the old way).
+class _NoOwnerCarrier extends ItemCarrier:
+	func ghost_owner() -> Node3D:
+		return null
 
 
 # A host that takes nothing (the ghost is all this check looks at).

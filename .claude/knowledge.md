@@ -98,17 +98,21 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `place()` with `spot.host`: `host.place_item(item, spot)`; true → `item_placed`; false → nothing changes.
     `ItemCarrier.place_held()` decides success by the item's state (still HELD in its hand → `held` restored, still
     placing, returns false). Removal (#16) will add `can_remove(item)` / `remove_item(item)` on the same hosts.
-  - Placement ghosts (#14): `show_ghost(item, t, valid, space = null, ghost_owner: Node3D = null, host: Object = null)`.
-    One ghost per owner (`_kit_ghosts`, by owner instance id, 0 = ownerless; `[owner, node]`; node meta
-    `item_kit_ghost` = `[item, valid, space]`, rebuilt when that changes, else `reparent(parent, false)`). Parent, in
-    order: `placement_host_body(host)` at `host_body.global_transform⁻¹ * space.space_to_world() * t` (=
-    spot.local_transform) only if in tree, `space.visuals_on_bodies()` and same World3D as `body_parent`; else the
-    owner at `owner.global_transform⁻¹ * visual_parent.global_transform * t`; else `visual_parent` at `t`.
-    `reset_physics_interpolation()` on every call. `ghost(owner = null)`: null = ownerless, else first shown;
-    `hide_ghost(owner = null)`: null = all. Freed owners' ghosts are pruned. `ItemCarrier.ghost_owner()` (overridable,
-    default `get_parent() as Node3D`) and `spot.host` are passed from `_update_spot`; the carrier hides only its own
-    ghost (also on `_exit_tree`, since a ghost on a host body would outlive it). The parameter is `ghost_owner`, not
-    `owner` (that would shadow `Node.owner`). Overrides of these methods must add the new trailing parameters.
+  - Placement ghosts (#14): `show_ghost(item, t, valid, space = null)`, `hide_ghost()`, `ghost()` keep main's
+    **exact signatures** (adding even optional params makes old-signature overrides in subclasses a parse error on
+    4.8); owned variants `show_owned_ghost(ghost_owner, item, t, valid, space = null, host = null)`,
+    `hide_owned_ghost(ghost_owner)`, `owned_ghost(ghost_owner)`; `show_ghost()` = `show_owned_ghost(null, ...)`.
+    Storage `_kit_ghosts` (owner instance id → `[owner, node]`, 0 = ownerless; re-inserted on every show so the last
+    entry is the most recent; node meta `item_kit_ghost` = `[item, valid, space]`, rebuilt when that changes, else
+    `reparent(parent, false)`). Parent order: `placement_host_body(host)` at `host_body.global_transform⁻¹ *
+    space.space_to_world() * t` (= spot.local_transform) only if in tree, `space.visuals_on_bodies()` and same
+    World3D as `body_parent`; else the owner at `owner.global_transform⁻¹ * visual_parent.global_transform * t`; else
+    `visual_parent` at `t`. `reset_physics_interpolation()` on every call. `hide_ghost()` frees **all** (owned too);
+    `ghost()` = ownerless else most recent; `hide_owned_ghost(null)` / `owned_ghost(null)` = the ownerless one.
+    Freed owners' ghosts are pruned. `ItemCarrier.ghost_owner()` (overridable, default `get_parent() as Node3D`):
+    non-null → owned variants with `spot.host`; null → `show_ghost()`/`hide_ghost()` (no host parenting). The carrier
+    hides its own ghost on `_exit_tree` too (one on a host body would outlive it). A subclass overriding
+    `show_ghost()`/`hide_ghost()` doesn't see owned ghosts unless it overrides the owned variants too.
   - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
     the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
   - Group building blocks (public, used by hosts that subclass): static `members(root)` →
@@ -229,7 +233,8 @@ ignores input and per-step work when another peer has authority, under an ENet s
 `mount` (mount/spawn_mounted, take back, carrier lets go, groups), `placement_host` (hosts on a moving, rolled
 RigidBody3D via carrier input: no host unchanged and left behind, rule then host refusal, refused hand-over kept,
 R/wheel/G, rides the body, host recorded/cleared), `ghost` (no owner/host unchanged, owner follows, host-locked on
-a moving rolled body, host not drawn falls through, two carriers two ghosts, hide one keeps the other),
+a moving rolled body, host not drawn falls through, two carriers two ghosts, hide one keeps the other,
+hide_ghost() hides owned ones, ghost() most recent, null ghost_owner() falls back, old-signature overrides compile),
 `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
