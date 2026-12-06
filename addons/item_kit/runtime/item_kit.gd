@@ -78,8 +78,9 @@ var _rid_providers: Array[Callable] = []
 var _space_state_providers: Array[Callable] = []
 var _frame_providers: Array[Callable] = []
 var _placement_hosts: Array[Object] = []
-var _ghost: Node3D
-var _ghost_key := []
+# Placement ghosts, one per owner (see show_ghost()), by the owner's
+# instance id (0: the ownerless one): [owner, ghost node].
+var _kit_ghosts := {}
 
 
 func _init() -> void:
@@ -525,32 +526,99 @@ func fits(item: ItemInstance, space: ItemSpace, t: Transform3D) -> bool:
 	return true
 
 
+# The meta on a placement ghost: the [item, valid, space] it was built for.
+const _KIT_GHOST_META := &"item_kit_ghost"
+
+
 ## Shows the placement preview of a group at `t` in `space`, tinted by
-## whether the spot is valid.
-func show_ghost(item: ItemInstance, t: Transform3D, valid: bool, space: ItemSpace = null) -> void:
+## whether the spot is valid. Each `ghost_owner` (an ItemCarrier's body, see
+## ItemCarrier.ghost_owner()) has its own ghost, so several carriers (split
+## screen) each show theirs; null is one shared, ownerless ghost. The ghost
+## hangs from, in this order:
+## - the body of placement host `host` (the spot's `spot.host`), at `t` in
+##   that body's frame (spot.local_transform), so it stays locked to a moving
+##   body even when the player doesn't move with it; only when that body is
+##   drawn where the space's items are (space.visuals_on_bodies(), same
+##   World3D);
+## - else `ghost_owner`, at `t` in the owner's frame (worked out on every
+##   call), so it moves with the player who places it;
+## - else the space's visual_parent, at `t` (as before).
+## Its physics interpolation is reset on every call, so it never streaks.
+func show_ghost(item: ItemInstance, t: Transform3D, valid: bool, space: ItemSpace = null,
+		ghost_owner: Node3D = null, host: Object = null) -> void:
 	space = space if space != null else root_space
+	if not is_instance_valid(ghost_owner):
+		ghost_owner = null
+	var parent := space.visual_parent
+	var local := t
+	var host_body: Node3D = placement_host_body(host) if host != null else null
+	if host_body != null and host_body.is_inside_tree() and space.visuals_on_bodies() \
+			and space.body_parent.is_inside_tree() and host_body.get_world_3d() == space.body_parent.get_world_3d():
+		parent = host_body
+		local = host_body.global_transform.affine_inverse() * space.space_to_world() * t
+	elif ghost_owner != null and ghost_owner.is_inside_tree() and parent.is_inside_tree():
+		parent = ghost_owner
+		local = ghost_owner.global_transform.affine_inverse() * space.visual_parent.global_transform * t
+	_kit_prune_ghosts()
+	var id := ghost_owner.get_instance_id() if ghost_owner != null else 0
+	var ghost_node: Node3D = (_kit_ghosts[id] as Array)[1] if _kit_ghosts.has(id) else null
 	var key := [item, valid, space]
-	if _ghost == null or not is_instance_valid(_ghost) or key != _ghost_key:
-		hide_ghost()
-		_ghost = build_group_visual(item, ItemVisualsDefault.GHOST if valid else ItemVisualsDefault.GHOST_BAD)
-		_ghost.name = "PlacementGhost"
-		space.visual_parent.add_child(_ghost)
-		_ghost_key = key
-	_ghost.transform = t
-	_ghost.reset_physics_interpolation()
+	if ghost_node == null or not is_instance_valid(ghost_node) or ghost_node.get_meta(_KIT_GHOST_META) != key:
+		_kit_free_ghost(id)
+		ghost_node = build_group_visual(item, ItemVisualsDefault.GHOST if valid else ItemVisualsDefault.GHOST_BAD)
+		ghost_node.name = "PlacementGhost"
+		ghost_node.set_meta(_KIT_GHOST_META, key)
+		parent.add_child(ghost_node)
+		_kit_ghosts[id] = [ghost_owner, ghost_node]
+	elif ghost_node.get_parent() != parent:
+		ghost_node.reparent(parent, false)
+	ghost_node.transform = local
+	ghost_node.reset_physics_interpolation()
 
 
-## Hides the placement preview.
-func hide_ghost() -> void:
-	if _ghost != null and is_instance_valid(_ghost):
-		_ghost.queue_free()
-	_ghost = null
-	_ghost_key = []
+## Hides `ghost_owner`'s placement preview; with no owner (null), every one
+## (the ownerless ghost and all owners').
+func hide_ghost(ghost_owner: Node3D = null) -> void:
+	if ghost_owner == null:
+		for id in _kit_ghosts.keys():
+			_kit_free_ghost(id)
+	elif is_instance_valid(ghost_owner):
+		_kit_free_ghost(ghost_owner.get_instance_id())
+	_kit_prune_ghosts()
 
 
-## The preview node now shown, or null.
-func ghost() -> Node3D:
-	return _ghost if _ghost != null and is_instance_valid(_ghost) else null
+## The preview node `ghost_owner` shows now, or null. With no owner (null):
+## the ownerless ghost if there is one, else the first one shown (the only
+## one with a single carrier).
+func ghost(ghost_owner: Node3D = null) -> Node3D:
+	_kit_prune_ghosts()
+	if ghost_owner != null:
+		var id := ghost_owner.get_instance_id() if is_instance_valid(ghost_owner) else -1
+		return (_kit_ghosts[id] as Array)[1] if _kit_ghosts.has(id) else null
+	if _kit_ghosts.has(0):
+		return (_kit_ghosts[0] as Array)[1]
+	for id in _kit_ghosts:
+		return (_kit_ghosts[id] as Array)[1]
+	return null
+
+
+func _kit_free_ghost(id: int) -> void:
+	if not _kit_ghosts.has(id):
+		return
+	var ghost_node: Variant = (_kit_ghosts[id] as Array)[1]
+	if is_instance_valid(ghost_node):
+		(ghost_node as Node).queue_free()
+	_kit_ghosts.erase(id)
+
+
+# Drops ghosts that are gone (freed with a host body or an owner) and those
+# of freed owners.
+func _kit_prune_ghosts() -> void:
+	for id in _kit_ghosts.keys():
+		var entry: Array = _kit_ghosts[id]
+		if not is_instance_valid(entry[1]) or (id != 0 and not is_instance_valid(entry[0])) \
+				or (entry[1] as Node).is_queued_for_deletion():
+			_kit_free_ghost(id)
 
 
 # --- Lookups -----------------------------------------------------------------------

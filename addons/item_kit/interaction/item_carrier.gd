@@ -114,6 +114,15 @@ func carrier_velocity() -> Vector3:
 	return Vector3.ZERO
 
 
+## The node this carrier's placement ghost moves with (ItemKit.show_ghost()):
+## the body the carrier is a child of, so the ghost keeps up with a player
+## riding what they place onto, and each carrier (split screen) has its own
+## ghost. Null shows it in the space (ownerless, as before). Override to
+## follow another node (the eye, a dedicated node).
+func ghost_owner() -> Node3D:
+	return get_parent() as Node3D
+
+
 ## Whether the hands are free to use (override: false while driving...).
 func can_use_hands() -> bool:
 	return true
@@ -195,7 +204,7 @@ func set_placing(on: bool) -> void:
 	placing = on and held != null
 	_spot = {}
 	if not placing and kit != null:
-		kit.hide_ghost()
+		kit.hide_ghost(ghost_owner())
 
 
 ## The spot placement mode shows now ({} for none).
@@ -284,15 +293,21 @@ func _physics_process(delta: float) -> void:
 	_update_prompt()
 
 
+func _exit_tree() -> void:
+	# A ghost on a placement host's body would outlive the carrier.
+	if is_instance_valid(kit) and not kit.is_queued_for_deletion():
+		kit.hide_ghost(ghost_owner())
+
+
 func _update_spot() -> void:
 	var e := eye_transform()
 	var hit := ItemRay.cast(kit, carrier_space(), e.origin, e.origin - e.basis.z * place_distance, exclude())
 	if hit.is_empty():
 		_spot = {}
-		kit.hide_ghost()
+		kit.hide_ghost(ghost_owner())
 		return
 	_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
-	kit.show_ghost(held, _spot.transform, _spot.valid, _spot.space)
+	kit.show_ghost(held, _spot.transform, _spot.valid, _spot.space, ghost_owner(), _spot.get("host"))
 	held.visual.visible = false
 
 

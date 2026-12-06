@@ -103,14 +103,14 @@ func _physics_process(_delta: float) -> bool:
 			expect(not spot.valid and spot.reason == "Not on this truck", "the host refuses (%s)" % spot.reason)
 			expect(_host.asked > 0, "the host was asked")
 			expect(_carrier.prompt == "Not on this truck", "its reason is the prompt (%s)" % _carrier.prompt)
-			expect(_kit.ghost() != null and _kit._ghost_key[1] == false, "a red ghost")
+			expect(_kit.ghost() != null and _kit.ghost().get_meta(&"item_kit_ghost")[1] == false, "a red ghost")
 			expect(not _carrier.place_held() and _carrier.held == _item, "negative control: nothing placed")
 			_host.refuse = ""
 			_host.take = false
 		29:
 			var spot := _carrier.placement_spot()
 			expect(spot.valid and spot.host == _host, "the host accepts (%s)" % spot.reason)
-			expect(_kit.ghost() != null and _kit._ghost_key[1] == true, "a good ghost")
+			expect(_kit.ghost() != null and _kit.ghost().get_meta(&"item_kit_ghost")[1] == true, "a good ghost")
 			# The carrier's spot is a physics tick old (the truck has moved on): check
 			# the mapping on one worked out now.
 			var now := _spot_now()

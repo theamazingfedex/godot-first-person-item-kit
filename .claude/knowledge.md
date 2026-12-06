@@ -98,7 +98,17 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `place()` with `spot.host`: `host.place_item(item, spot)`; true → `item_placed`; false → nothing changes.
     `ItemCarrier.place_held()` decides success by the item's state (still HELD in its hand → `held` restored, still
     placing, returns false). Removal (#16) will add `can_remove(item)` / `remove_item(item)` on the same hosts.
-    `show_ghost(item, t, valid, space)` / `hide_ghost()` / `ghost()`.
+  - Placement ghosts (#14): `show_ghost(item, t, valid, space = null, ghost_owner: Node3D = null, host: Object = null)`.
+    One ghost per owner (`_kit_ghosts`, by owner instance id, 0 = ownerless; `[owner, node]`; node meta
+    `item_kit_ghost` = `[item, valid, space]`, rebuilt when that changes, else `reparent(parent, false)`). Parent, in
+    order: `placement_host_body(host)` at `host_body.global_transform⁻¹ * space.space_to_world() * t` (=
+    spot.local_transform) only if in tree, `space.visuals_on_bodies()` and same World3D as `body_parent`; else the
+    owner at `owner.global_transform⁻¹ * visual_parent.global_transform * t`; else `visual_parent` at `t`.
+    `reset_physics_interpolation()` on every call. `ghost(owner = null)`: null = ownerless, else first shown;
+    `hide_ghost(owner = null)`: null = all. Freed owners' ghosts are pruned. `ItemCarrier.ghost_owner()` (overridable,
+    default `get_parent() as Node3D`) and `spot.host` are passed from `_update_spot`; the carrier hides only its own
+    ghost (also on `_exit_tree`, since a ghost on a host body would outlive it). The parameter is `ghost_owner`, not
+    `owner` (that would shadow `Node.owner`). Overrides of these methods must add the new trailing parameters.
   - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
     the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
   - Group building blocks (public, used by hosts that subclass): static `members(root)` →
@@ -140,7 +150,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   crossing counts only if before the hit minus `HIT_SLACK` (2 cm: a surface just past an opening still blocks);
   the far side is cast from the exact crossing point; extra hits are gathered on every stretch; the nearest hit
   along the whole ray wins; `MAX_HOPS` 4. Hits carry `space`, `through`, `distance`.
-- **`ItemCarrier`** (Node, child of a CharacterBody3D or RigidBody3D): set `eye`. `_ready` adds missing input actions
+- **`ItemCarrier`** (Node, child of a CharacterBody3D or RigidBody3D): set `eye`; `ghost_owner()` (see ghosts). `_ready` adds missing input actions
   and finds the kit; makes `hand` under `eye` at `ItemCarryMath.HAND_POSITION`. Verbs: `gaze(distance, areas :=
   false)` (`areas`: also hit `Area3D`s, through passages too; the kit's own verbs never pass it),
   `pick_up_aimed()`, `take(item)`, `release(extra_speed, thrown)`, `drop_spot()` (hold point, kept clear of the
@@ -218,7 +228,8 @@ body), `carrier` (input-driven;
 ignores input and per-step work when another peer has authority, under an ENet server peer),
 `mount` (mount/spawn_mounted, take back, carrier lets go, groups), `placement_host` (hosts on a moving, rolled
 RigidBody3D via carrier input: no host unchanged and left behind, rule then host refusal, refused hand-over kept,
-R/wheel/G, rides the body, host recorded/cleared),
+R/wheel/G, rides the body, host recorded/cleared), `ghost` (no owner/host unchanged, owner follows, host-locked on
+a moving rolled body, host not drawn falls through, two carriers two ghosts, hide one keeps the other),
 `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
