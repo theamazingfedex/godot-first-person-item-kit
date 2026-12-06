@@ -128,7 +128,9 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   hold > `throw_hold_time` then release = charged throw; place_mode (F); place_rotate (R, quarter turn);
   place_further/closer (wheel); place_grid (G); place_cancel (RMB). Override for hosts: `carrier_space()`,
   `eye_transform()` (in carrier_space coordinates), `exclude()` (default `kit.body_rids(body)`),
-  `carrier_velocity()`, `can_use_hands()`. A host with its own controls overrides `_ready`, `_unhandled_input`,
+  `carrier_velocity()`, `can_use_hands()`. `_unhandled_input` and `_physics_process` return early unless
+  `is_multiplayer_authority()` (offline every node is its own authority, so single-player is unchanged; a game gives
+  each carrier to its owning peer with `set_multiplayer_authority`); the verbs themselves aren't guarded. A host with its own controls overrides `_ready`, `_unhandled_input`,
   `_physics_process` to no-ops and sets `kit` itself.
 - **Pure maths:** `ItemCarryMath` (hold distance/point, `clear_of_body`, `swing_velocity`, `throw_velocity`, `is_tap`;
   constants are defaulted parameters); `placement_math.gd` (`surface_ok`, `surface_name`, `placement_basis`,
@@ -190,7 +192,8 @@ fails it. **Every check has negative controls** (an input it must reject). Witho
 on any error/warning mentioning portals or travelers (the guard that IP stays optional). Run the bridge check against
 both a current IP and an older one (fallbacks). Checks: `settings`, `data`, `placement_math`, `carry_math`,
 `runtime` (verbs, spots, rules, groups, a second World3D, rays through a test passage), `body_frame` (spots and
-`fits()` on a translated, 25°-rolled RigidBody3D, in the root space and in a space on the body), `carrier` (input-driven),
+`fits()` on a translated, 25°-rolled RigidBody3D, in the root space and in a space on the body), `carrier` (input-driven;
+ignores input and per-step work when another peer has authority, under an ENet server peer),
 `mount` (mount/spawn_mounted, take back, carrier lets go, groups),
 `portal_bridge`, `demo`.
 

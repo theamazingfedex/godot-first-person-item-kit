@@ -13,6 +13,13 @@ extends Node
 ##   (wheel) move the spot, place_grid (G) cycles the snap grid,
 ##   place_cancel (right mouse) leaves placement mode.
 ##
+## In multiplayer, only the peer with multiplayer authority over the carrier
+## reacts: input and per-step work are skipped elsewhere, so a remote player's
+## carrier ignores this machine's keys (set its authority to the owning peer,
+## e.g. `carrier.set_multiplayer_authority(peer_id)`). Offline every node is
+## its own authority, so single-player needs nothing. Verbs called directly
+## (take, release...) aren't guarded: replicating them is the game's job.
+##
 ## A project with more than one physics space (see ItemSpace) overrides
 ## carrier_space() and eye_transform(); with Impossible Portals nothing needs
 ## overriding.
@@ -213,6 +220,8 @@ func grid_size() -> float:
 # --- Input and per-step work ---------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not is_multiplayer_authority():
+		return
 	if eye == null or kit == null or not kit.is_inside_tree():
 		return
 	if event.is_action_pressed(ItemKitSettings.action("interact")):
@@ -254,6 +263,8 @@ func charged_speed(seconds: float) -> float:
 
 
 func _physics_process(delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
 	if eye == null or kit == null or not kit.is_inside_tree():
 		return
 	_track_swing(delta)

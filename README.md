@@ -79,6 +79,12 @@ Player (CharacterBody3D)
 
 Each setting holds an action **name**: point it at your own action to rebind.
 
+**Multiplayer.** Only the peer with multiplayer authority over an `ItemCarrier` reacts to input and runs its
+per-step work (aim prompt, placement ghost, throw charge), so remote players' carriers ignore your keys. Give each
+player's carrier to its owning peer (`carrier.set_multiplayer_authority(peer_id)`, or set it on the player node
+before the carrier is added). Offline every node is its own authority: single-player needs nothing. The verbs
+(`take()`, `release()`, `place_held()`...) aren't guarded; replicating their effects is up to your game.
+
 ## Settings
 
 | Setting | Default | Meaning |
@@ -101,7 +107,7 @@ Each setting holds an action **name**: point it at your own action to rebind.
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
 | `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `item_from_hit`, `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
-| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze()`; signal `prompt_changed`. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
+| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `gaze()`; signal `prompt_changed`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()` when needed |
 | `ItemRay` (static) | `cast`/`trace` through passages |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D` |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
@@ -195,7 +201,7 @@ error or warning mentioning portals or travelers.
 | `placement_math_check` | Surfaces, orientation, grid direction, snapping |
 | `carry_math_check` | Hold point, clear of body, swing and throw, tap vs hold |
 | `runtime_check` | Spawn, pick up, drop, throw, place; spots and rules; a second `World3D` space; rays through a passage |
-| `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events |
+| `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events; with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
 | `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |
 | `demo_check` | The demo scene |
 
