@@ -17,7 +17,7 @@ extends SceneTree
 ##   what's used);
 ## - a carrier whose hand is under its Traveler's graphics has it collect its
 ##   graphics again exactly once per pick-up and once per release (a throw is
-##   one release), the held visual out of the hand first; negative control: a
+##   one release, so is a mount), the held visual out of the hand first; negative control: a
 ##   hand outside the graphics never does;
 ## - a carrier straddling one-way portal D (to E, which leads nowhere, so its
 ##   proxy is in the world) doesn't hit itself: its gaze excludes its body,
@@ -203,11 +203,15 @@ func _check_refresh() -> void:
 	var floor_hit := {position = Vector3(-20, 0, -20), normal = Vector3.UP, space = _kit.root_space}
 	_kit.place(item, _kit.spot_for(item, floor_hit, Vector3.FORWARD, Vector3.UP))
 	expect(ItemPortalsBridge.refresh_count == 4, "and once each on picking up and placing (%d)" % ItemPortalsBridge.refresh_count)
+	_kit.pick_up(item, hand)
+	_kit.mount(item)
+	expect(ItemPortalsBridge.refresh_count == 6 and hand.get_child_count() == 0,
+		"and once each on picking up and mounting (%d)" % ItemPortalsBridge.refresh_count)
 	var other_hand := Node3D.new()
 	_carrier_body.add_child(other_hand)
 	var other := _kit.spawn_held(_crate, other_hand)
 	_kit.drop(other, Transform3D(Basis.IDENTITY, Vector3(-22, 1, -20)))
-	expect(ItemPortalsBridge.refresh_count == 4, "negative control: a hand outside the graphics doesn't refresh")
+	expect(ItemPortalsBridge.refresh_count == 6, "negative control: a hand outside the graphics doesn't refresh")
 
 
 func _watch_space() -> void:
