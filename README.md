@@ -70,16 +70,19 @@ Player (CharacterBody3D)
 
 ### Controls (default actions, added at run time only if your input map lacks them)
 
-| Action setting | Default | Does |
-|---|---|---|
-| `item_kit/input/interact` | E | Pick up the **loose** item you look at (a loose group comes whole); drop what you carry |
-| `item_kit/input/primary` | Left mouse | Click: drop where it's shown (a flick of the view tosses it). Hold, then let go: throw, charged. In placement mode: place |
-| `item_kit/input/place_mode` | F | Placement mode on/off while carrying. Near a vehicle's mount point (`ItemMountHost`) the ghost snaps onto it |
-| `item_kit/input/place_rotate` | R | Quarter turn |
-| `item_kit/input/place_further` / `place_closer` | Wheel | Move the spot |
-| `item_kit/input/place_grid` | G | Cycle the snap grid (off, 0.25, 0.5, 1 m) |
-| `item_kit/input/place_cancel` | Right mouse | Leave placement mode (and removal mode) |
-| `item_kit/input/remove_mode` | F | Removal mode on/off, with an empty hand (with an item held F is `place_mode`). While it's on, hold left mouse on a fixed, attached or mounted item for `removal_hold_time` (0.75 s) to take it off into the hand |
+Gamepad column: Xbox / PlayStation names. The kit adds the gamepad button together with the key when it adds an action
+(turn that off with `item_kit/input/joypad_defaults` = false); an action your project defines keeps only your bindings.
+
+| Action setting | Default | Gamepad | Does |
+|---|---|---|---|
+| `item_kit/input/interact` | E | X / Square | Pick up the **loose** item you look at (a loose group comes whole); drop what you carry |
+| `item_kit/input/primary` | Left mouse | RB / R1 | Click: drop where it's shown (a flick of the view tosses it). Hold, then let go: throw, charged. In placement mode: place |
+| `item_kit/input/place_mode` | F | Y / Triangle | Placement mode on/off while carrying. Near a vehicle's mount point (`ItemMountHost`) the ghost snaps onto it |
+| `item_kit/input/place_rotate` | R | LB / L1 | Quarter turn |
+| `item_kit/input/place_further` / `place_closer` | Wheel | D-pad up / down | Move the spot |
+| `item_kit/input/place_grid` | G | D-pad right | Cycle the snap grid (off, 0.25, 0.5, 1 m) |
+| `item_kit/input/place_cancel` | Right mouse | B / Circle | Leave placement mode (and removal mode) |
+| `item_kit/input/remove_mode` | F | Y / Triangle | Removal mode on/off, with an empty hand (with an item held F is `place_mode`). While it's on, hold left mouse on a fixed, attached or mounted item for `removal_hold_time` (0.75 s) to take it off into the hand |
 
 > **Behaviour change (removal mode, #16):** E with an empty hand picks up **loose** items only. Fixed (placed),
 > attached (placed on a fixed item) and mounted items no longer come off with E: they come off only in removal mode
@@ -347,6 +350,58 @@ English. Alternatively, `ItemKitText.add_language_file("res://my_i18n/item_kit.f
 format into the kit's own domain at run time (give it a `.import` with `importer="keep"` so it isn't imported and is
 exported as is); a `*.csv` placed in `addons/item_kit/i18n/` is read automatically.
 
+**Bound keys in prompts.** Prompt texts name actions with placeholders instead of keys:
+
+```csv
+ITEM_KIT_PROMPT_DROP_OR_THROW,"{Primary} to drop, hold to throw the {item}   |   {Place_mode}: place it"
+ITEM_KIT_PROMPT_REMOVAL_TAKE,{Hold:primary} to take the {item} off   |   {Remove_mode}: done
+```
+
+A placeholder that names a kit verb (`{interact}`, `{primary}`, `{place_mode}`, `{place_rotate}`, `{place_further}`,
+`{place_closer}`, `{place_grid}`, `{place_cancel}`, `{remove_mode}`) or any InputMap action (`{jump}`) is filled, every
+time the text is shown, with that action's binding in the **current** InputMap (so rebinding shows at once) for the
+device the player used **last**: keyboard/mouse or gamepad. `{hold:primary}` is the held form ("hold click"); a capital
+first letter (`{Primary}`, `{Hold:primary}`) capitalizes the label for a sentence start. With the default bindings on
+keyboard and mouse the English is exactly what it was ("Click to drop...", "E: pick up the crate", "F, then hold
+click: take the crate off"); on an Xbox pad it reads "RB to drop...", "X: pick up the crate"; on a PlayStation pad "R1
+to drop...", "Square: pick up the crate"; an unknown pad (Nintendo, generic USB) gets position names ("left button",
+"right bumper").
+
+- **Pad family**: from the pad's vendor id (`Input.get_joy_info()`, else the SDL GUID: Microsoft → Xbox, Sony →
+  PlayStation), else its name (`Input.get_joy_name()`: "Xbox", "XInput", "DualSense", "PS4"...), else generic.
+  `ItemKitBindings.pad_family_override = ItemKitBindings.FAMILY_PLAYSTATION` forces one (a "button prompts" option).
+- **Keyboard** keys bound by physical position show the key at that position in the player's layout
+  (`DisplayServer.keyboard_get_label_from_physical()`: AZERTY shows A where QWERTY shows Q).
+- **Labels are keys** in the language file, so they translate like any text: `ITEM_KIT_INPUT_XBOX_*`,
+  `ITEM_KIT_INPUT_PLAYSTATION_*`, the generic `ITEM_KIT_INPUT_PAD_*` (what a family doesn't name), `ITEM_KIT_INPUT_MOUSE_*`,
+  `ITEM_KIT_INPUT_KEY_*` (named keys: Space, Enter...; letters show as the key), `ITEM_KIT_INPUT_HOLD` ("hold {button}")
+  and `ITEM_KIT_INPUT_UNBOUND`. A language may give one button its own held form with `<label key>_HOLD` (French:
+  `ITEM_KIT_INPUT_MOUSE_LEFT_HOLD,maintenir le clic`).
+- An action with no binding on the device in use shows its binding on the other one.
+
+**Your own prompts** use the same helper, so they match the kit's:
+
+```gdscript
+label.text = "%s: enter the vehicle" % ItemKitSettings.binding_label(&"vehicle_enter")  # "E", "A", "Cross"...
+ItemKitSettings.binding_label(&"item_kit_primary", true)  # "hold click" / "hold RB"
+ItemKitText.text("MY_GAME_ENTER_PROMPT")  # "{Vehicle_enter}: enter the vehicle" in your translation
+```
+
+**Glyphs.** For button art instead of text, give textures per family (`keyboard`, `xbox`, `playstation`, `generic`)
+and control (`ItemKitBindings.control_id()`: "E", "MOUSE_LEFT", "A", "RIGHT_SHOULDER", "TRIGGER_RIGHT",
+"LEFT_STICK_UP"...), or a hook, and read them with `ItemKitSettings.binding_glyph(action)` (null: show the text). Prompt
+texts and `prompt_changed(text)` stay text.
+
+```gdscript
+ItemKitBindings.glyphs = {&"xbox": {&"A": preload("res://ui/xbox_a.png")}}
+ItemKitBindings.glyph_provider = func(family: StringName, control: StringName, event: InputEvent) -> Texture2D:
+	return my_glyph_atlas.get_glyph(family, control)  # null: use the table / text
+```
+
+Limits: the last-used device is one for the whole game, not per local split-screen player. A stick or trigger counts
+as gamepad use past half way, a mouse move past 2 px. Labels follow the pad used last, so with an Xbox and a
+PlayStation pad both in play the prompts name the last one's buttons.
+
 **Item names** (`ItemDefinition.display_name`) go through the same lookup, so a name can be a key (`ITEM_CRATE`) or
 plain text ("crate", shown as is unless something translates it).
 
@@ -421,7 +476,7 @@ error or warning mentioning portals or travelers.
 
 | Check | Covers |
 |---|---|
-| `settings_check` | Defaults, project values, input actions added only when missing |
+| `settings_check` | Defaults, project values, input actions added only when missing (with their pad buttons, or not with `joypad_defaults` off) |
 | `data_check` | Catalog roots, duplicates, `.remap`, `register` (kept across `reload`), `id_override`, markers, default and custom visual builders |
 | `placement_math_check` | Surfaces, orientation, grid direction, snapping |
 | `carry_math_check` | Hold point, clear of body, swing and throw, tap vs hold |
@@ -431,6 +486,7 @@ error or warning mentioning portals or travelers.
 | `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events (E leaves a fixed item where it is); with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
 | `removal_check` | Removal mode through the viewport's input: off, E takes loose items only and the game sees left mouse; on, the game doesn't; hold progress, early release and looking away cancel; fixed (with what's on it), attached and host-mounted items come off; a host's refusal is the prompt; `remove_item()` false keeps it; right mouse and a full hand leave the mode; another peer's carrier ignores F; `tag_item_nodes()`, spots on mounted items, a mounted group's member |
 | `i18n_check` | No user-facing string literals in the addon's code (a scan with an allowlist), every key used is in the language file and every key in it is used; representative prompts and reasons byte-identical to the English before localization; a test French file translates every kit key and every sample; project translations translate a host's key, `[key, args]` reasons from a rule, `can_remove()` and `snap_spot()`, and an item name that's a key, and override a kit key; the CSV is kept, not imported |
+| `bindings_check` | Bound-key prompts: every carrier prompt on keyboard (byte-identical English), Xbox, PlayStation and an unknown pad, and in French; placeholders of kit verbs and a game's own actions, held forms, capitals; labels for wheel, right click, Ctrl+key, a keycode-only key, triggers, sticks, unnamed buttons; rebinding (and the carrier's own prompt following it); the last-used device from events and the tracker node; pad families from names, GUIDs and vendor ids, and the override; glyph table, generic fallback and hook |
 | `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |
 | `demo_check` | The demo scene |
 

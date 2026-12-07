@@ -14,13 +14,13 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 
 | Path | Contents |
 |---|---|
-| `item_kit_settings.gd` | `ItemKitSettings`: every setting with a default; `value(key)`, `action(verb)`, `ensure_input_actions()` |
+| `item_kit_settings.gd` | `ItemKitSettings`: every setting with a default; `value(key)`, `action(verb)`, `ensure_input_actions()`, `binding_label(action, hold := false)`, `binding_glyph(action)` |
 | `plugin.gd/.cfg` | Editor plugin; only shows the settings. Nothing needs it at run time |
 | `data/` | `ItemDefinition`, `ItemCategory`, `ItemTrait` (base), `ItemGenerator` (abstract base), `ItemCatalog` (static), `ItemMarker`, `ItemVisualsDefault` |
 | `geometry/` | `ItemGeometry` (shapes, corners, markers from a model), `placement_math.gd` (no class_name; preload it), `ItemCarryMath` |
 | `runtime/` | `ItemKit` (manager node), `ItemInstance`, `ItemSpace`, `ItemPassage`, `ItemRay`, `ItemMountPoint`, `ItemMountHost` |
 | `interaction/` | `ItemCarrier` (the player's hands node) |
-| `i18n/` | `item_kit.en.csv` (every shown text, by key; `.import` = `keep`), `ItemKitText` (static lookup) |
+| `i18n/` | `item_kit.en.csv` (every shown text, by key; `.import` = `keep`), `ItemKitText` (static lookup), `ItemKitBindings` (bound-key labels, last-used device) |
 | `bridges/impossible_portals/` | `ItemPortalsBridge`, `ItemPortalPassage` |
 | `demo/` | `demo.tscn` (main scene of this repo), three items |
 | `tests/` | `*_check.gd`, run by `tools/item_kit_check.sh` in an empty temp project |
@@ -274,12 +274,47 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   String` (returns the key `ITEM_KIT_REASON_USE_MOUNT_POINT`). Overrides of `-> String` methods can't return
   `[key, args]`: return a key or `ItemKitText.text(key, args)`.
 
+## Bound-key prompts (#25)
+
+- **Templates** in the CSV name actions, not keys: `{Primary} to drop, hold to throw the {item}   |   {Place_mode}:
+  place it`. `ItemKitText.text()` = `lookup(key)` (the raw lookup, new public) → `format(args)` →
+  `ItemKitBindings.resolve()`: each `{name}` / `{hold:name}` left whose name is a kit verb (in
+  `ItemKitSettings.DEFAULT_BINDINGS`, mapped through `action(verb)`) or an InputMap action becomes
+  `binding_label(action, hold)`; unknown names stay as written; an arg of the same name wins (format runs first). A
+  capital first letter (`{Primary}`, `{Hold:primary}`; the name lowered to find the verb) capitalizes the label. With
+  the default bindings on keyboard/mouse the English is byte-identical to before (`i18n_check` ENGLISH unchanged;
+  mouse left = "click", capitalized "Click"). Label lookups use `ItemKitText.lookup()` (no resolve: no recursion).
+- **`ItemKitBindings`** (static): `last_device` (`Device.KEYBOARD_MOUSE`/`JOYPAD`), `last_joypad`, set by
+  `note_event(event)` (pad button; stick/trigger ≥ `AXIS_USE` 0.5; key; mouse button; mouse move ≥ 2 px). `track()`
+  adds `ItemKitInputTracker` (inner `InputTracker`, `_input`, PROCESS_MODE_ALWAYS) under the root **deferred**, once
+  (again if freed; never in the editor); `binding_label()` and the carrier's `_ready` call it. `binding_event(action)`:
+  first event of the last-used kind in the current InputMap, else the first of the other kind, else null.
+  `binding_label(action, hold)`: "" for no such action, `ITEM_KIT_INPUT_UNBOUND` for no binding; hold = the language's
+  `<label key>_HOLD` if it has one, else `ITEM_KIT_INPUT_HOLD` "hold {button}". Labels: keys → layout label of the
+  physical keycode (`DisplayServer.keyboard_get_label_from_physical`, **skipped on the headless display server**, which
+  errors "Not supported") else keycode else key_label; `OS.get_keycode_string()`; `ITEM_KIT_INPUT_KEY_<NAME>` if the
+  file has it (Space, Enter...); modifiers prefixed ("Ctrl+S", not translated). Mouse `ITEM_KIT_INPUT_MOUSE_<button>`.
+  Pads `ITEM_KIT_INPUT_<XBOX|PLAYSTATION>_<control>` else `ITEM_KIT_INPUT_PAD_<control>` (controls = JoyButton names,
+  axes `TRIGGER_LEFT/RIGHT`, `LEFT_STICK_UP`...). `pad_family()`: `pad_family_override`, else `detect_family(name,
+  guid, info)`: vendor id (`info.vendor_id`, else GUID chars 8-11 little-endian) 0x045e → xbox, 0x054c → playstation,
+  else name words, else generic. Glyphs: `binding_glyph(action)` = `glyph_provider.call(family, control, event)` if a
+  Texture2D, else `glyphs[family][control]`, pads falling back to `glyphs.generic`; `control_id(event)`.
+- The i18n scanner counts the prefix literals (`ITEM_KIT_INPUT_KEY_`, `_MOUSE_`, `_PAD_`, `_XBOX_`, `_PLAYSTATION_`) as
+  uses of every label key. Its every-key French loop resolves placeholders on both sides and accepts a label the same
+  in both files (Xbox "A").
+- Default pad buttons (`DEFAULT_JOYPAD_BINDINGS`, setting `input/joypad_defaults` true): added with the key only when
+  the kit adds the action, `device = -1`. **Buttons only**: a trigger's `InputEventJoypadMotion` reports
+  `is_action_pressed` on every motion event (no echo), so the carrier's press/hold logic would restart; a project
+  binding a trigger to primary hits that.
+- Limits: one last-used device for the whole game (not per split-screen player); family from the last-used pad.
+
 ## Settings (`item_kit/...`, all defaulted; read with `ItemKitSettings.value()`)
 
 `catalog/roots` `["res://items"]` · `visuals/builder_script` `""` · `physics/static_mask` 1 · `physics/item_layer` 4 ·
 `physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
 place_further, place_closer, place_grid, place_cancel, remove_mode}` = action **names** (`item_kit_*`; remove_mode
-also F) · `interaction/removal_hold_time` 0.75 · `placement/snap_enabled` true. Missing actions are added
+also F) · `input/joypad_defaults` true (added actions also get their pad button) · `interaction/removal_hold_time`
+0.75 · `placement/snap_enabled` true. Missing actions are added
 to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
 `DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
 
@@ -354,7 +389,11 @@ display name as key; project override of a kit key wins; fr before the file / lo
 `keep`, not imported),
 `removal` (removal mode via `root.push_input`, F sent as a real key since place_mode/remove_mode share it; a game
 listener node added before the player checks primary is consumed; fixed/attached/host-mounted, refusals,
-cancels, authority, `tag_item_nodes`, mounted-group member), `portal_bridge`, `demo`.
+cancels, authority, `tag_item_nodes`, mounted-group member), `bindings` (#25: every carrier prompt on keyboard
+(byte-identical), Xbox, PlayStation, unknown pad (`pad_family_override`; no real pad headless) and French; labels of
+kit/game actions, wheel, right click, Ctrl+key, keycode-only, trigger/stick/unnamed button; rebinding, also through
+the carrier's own `_physics_process` + `prompt_changed`; device from `note_event` and from `root.push_input` via the
+tracker; families from names/GUIDs/vendor ids; glyphs), `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
 

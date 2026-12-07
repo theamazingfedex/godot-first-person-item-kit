@@ -16,6 +16,13 @@ extends RefCounted
 ## 3. the English text in item_kit.en.csv (whatever the fallback locale);
 ## 4. the key itself: a plain sentence a host or rule returns is shown as is.
 ##
+## Bound keys: after `{name}` placeholders are filled from the args, any
+## left that name a kit verb (`{interact}`, `{primary}`, `{place_mode}`...)
+## or an InputMap action (`{jump}`) show that action's binding for the
+## device the player used last, and `{hold:primary}` its held form ("hold
+## click"); a capital first letter (`{Primary}`, `{Hold:primary}`)
+## capitalizes the label, for a sentence start. See ItemKitBindings.
+##
 ## Reasons (rules, placement hosts' accepts_placement() and snap_spot(),
 ## removal hosts' can_remove()) are a key or plain text (String), or
 ## `[key, {placeholder = value}]` for one with values; see reason().
@@ -42,19 +49,28 @@ static func text(key: Variant, args: Dictionary = {}) -> String:
 	var k := str(key)
 	if k.is_empty():
 		return ""
-	_ensure_loaded()
-	var s := String(TranslationServer.translate(k))
-	var pseudo := TranslationServer.pseudolocalization_enabled
-	if s == k or (pseudo and s == String(TranslationServer.pseudolocalize(k))):
-		s = String(domain().translate(k))
-		if s == k and _english != null:
-			var english := String(_english.get_message(k))
-			if not english.is_empty():
-				s = english
-		if pseudo and s != k:
-			s = String(TranslationServer.pseudolocalize(s))
+	var s := lookup(k)
 	if not args.is_empty():
 		s = s.format(_format_args(args))
+	return ItemKitBindings.resolve(s)
+
+
+## The text for `key` in the current locale (the lookup order above), as
+## is: no placeholders filled. The key itself when nothing has it.
+static func lookup(key: String) -> String:
+	if key.is_empty():
+		return ""
+	_ensure_loaded()
+	var s := String(TranslationServer.translate(key))
+	var pseudo := TranslationServer.pseudolocalization_enabled
+	if s == key or (pseudo and s == String(TranslationServer.pseudolocalize(key))):
+		s = String(domain().translate(key))
+		if s == key and _english != null:
+			var english := String(_english.get_message(key))
+			if not english.is_empty():
+				s = english
+		if pseudo and s != key:
+			s = String(TranslationServer.pseudolocalize(s))
 	return s
 
 

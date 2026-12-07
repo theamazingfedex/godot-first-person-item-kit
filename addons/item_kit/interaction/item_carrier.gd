@@ -40,7 +40,9 @@ extends Node
 const PlacementMath = preload("res://addons/item_kit/geometry/placement_math.gd")
 
 ## Says what the carrier can do now ("Click to drop the crate"), for a HUD
-## (translated: see ItemKitText).
+## (translated: see ItemKitText). Keys and buttons in it are the actions'
+## current bindings on the device the player used last (see
+## ItemKitBindings), so it changes after a rebind or a switch to a gamepad.
 signal prompt_changed(text: String)
 ## Removal mode went on or off.
 signal removal_mode_changed(on: bool)
@@ -117,6 +119,7 @@ var _removal_press := false
 
 func _ready() -> void:
 	ItemKitSettings.ensure_input_actions()
+	ItemKitBindings.track()
 	kit = ItemKit.of(self)
 	if eye != null:
 		hand = Node3D.new()
