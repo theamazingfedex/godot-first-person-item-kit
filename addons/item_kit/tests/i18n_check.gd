@@ -15,7 +15,8 @@ extends SceneTree
 ##   byte-identical to the texts before #24.
 ## - A second language: tests/i18n/item_kit_test.fr.csv (every kit key) added
 ##   with ItemKitText.add_language_file() and the locale set to fr translates
-##   every key and every sample above. A project's own translations
+##   every key and every sample above (bound-key placeholders, #25, resolved
+##   on both sides; see bindings_check). A project's own translations
 ##   (tests/i18n/project_test.csv, in the main domain) translate a key a
 ##   host returns from accepts_placement(), an [key, args] rule reason, an
 ##   [key, args] can_remove() and snap_spot() reason, and an item display
@@ -513,10 +514,15 @@ func _check_french() -> void:
 	var en_ts := ItemKitText.read_language_file(ItemKitText.ENGLISH_FILE)
 	var untranslated := []
 	for key: String in _english_keys():
-		var want := String(fr_ts[0].get_message(key)).format({item = "crate"})
-		var english := String(en_ts[0].get_message(key)).format({item = "crate"})
+		# Bound keys in a text show the same in both (#25): resolve them
+		# like text() does. A label the same in both files (Xbox "A") is
+		# translated when the French file has it.
+		var fr_raw := String(fr_ts[0].get_message(key))
+		var en_raw := String(en_ts[0].get_message(key))
+		var want := ItemKitBindings.resolve(fr_raw.format({item = "crate"}))
+		var english := ItemKitBindings.resolve(en_raw.format({item = "crate"}))
 		var got := ItemKitText.text(key, {item = _crate})
-		if want.is_empty() or got != want or got == english:
+		if fr_raw.is_empty() or got != want or (got == english and fr_raw != en_raw):
 			untranslated.append(key)
 	expect(untranslated.is_empty(), "every kit key has its French text (%s)" % [untranslated])
 	expect(ItemKitText.text("plain text reason") == "plain text reason", "negative control: plain text passes through")
