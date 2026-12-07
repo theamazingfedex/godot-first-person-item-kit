@@ -607,8 +607,11 @@ func snap_spot_for(item: ItemInstance, hit: Dictionary) -> Dictionary:
 		spot.parent = null
 		spot.snap = spot.get("snap")
 		# A spot from mount_point_spot() comes with its reason already shown
-		# and keyed; any other answer's reason is a key, text or [key, args].
-		if not (spot.has("reason_key") and spot.get("reason") is String):
+		# and keyed: kept only while the key still gives the text shown (a
+		# host may have changed `reason` since). Any other answer's reason is
+		# a key, text or [key, args].
+		if not (spot.has("reason_key") and spot.get("reason") is String
+				and ItemKitText.text([spot.reason_key, spot.get("reason_args", {})]) == spot.reason):
 			_kit_set_reason(spot, spot.get("reason", ""))
 		spot.valid = spot.reason_key.is_empty() and spot.get("valid", true)
 		if not spot.has("local_transform"):

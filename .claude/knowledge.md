@@ -262,8 +262,9 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   answers' `reason`, `can_remove`). `ItemKitText.reason(v)` → `{reason (shown), reason_key, reason_args}`; non-String
   non-Array = no reason (old "non-String = ok"). `ItemKit._kit_set_reason(spot, v)` writes all three; `valid` =
   `reason_key` empty. Every spot from `spot_for` has `reason_key = ""`, `reason_args = {}`. `snap_spot_for` keeps an
-  answer's reason as is when it already has `reason_key` and a String `reason` (from `mount_point_spot`), else
-  normalizes it. `removal_refusal()` (unchanged signature) = `removal_reason(item).reason`; the kit and carrier still
+  answer's reason as is only when it has `reason_key`, a String `reason`, and `text([reason_key, reason_args]) ==
+  reason` (a `mount_point_spot` result the host didn't edit), else normalizes `reason` (a host may set its own key or
+  clear it; review on #28). `valid` still also needs the answer's own `valid` (as before #24). `removal_refusal()` (unchanged signature) = `removal_reason(item).reason`; the kit and carrier still
   call `removal_refusal()` so overrides of it keep working.
 - **Kept signatures (4.8 override rule):** `removal_refusal -> String`, `ItemMountPoint.refusal -> String` (now
   `ItemKitText.text(refusal_reason(item))`; new `refusal_reason -> Variant`; `mount_point_spot` keys the spot from

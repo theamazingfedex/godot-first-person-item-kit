@@ -63,6 +63,26 @@ class SnapHost extends Node3D:
 			reason = ["TEST_SNAP_REFUSED", {item = item.definition, point = "hub"}]}
 
 
+## A host that snaps with ItemKit.mount_point_spot() and then may change
+## the answer's reason ("keep"; "refuse": a key of its own; "accept": no
+## reason and valid; "clear": no reason, `valid` left as the point said).
+class EditingHost extends StaticBody3D:
+	var kit: ItemKit
+	var mode := "keep"
+
+	func snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
+		var points := get_children().filter(func(n: Node) -> bool: return n is ItemMountPoint)
+		var s := kit.mount_point_spot(item, hit, points, self)
+		if not s.is_empty() and mode == "refuse":
+			s.reason = "TEST_HOST_REASON"
+		elif not s.is_empty() and mode == "accept":
+			s.reason = ""
+			s.valid = true
+		elif not s.is_empty() and mode == "clear":
+			s.reason = ""
+		return s
+
+
 ## A trait that describes itself with a fixed text.
 class WordTrait extends ItemTrait:
 	var word := ""
@@ -558,6 +578,8 @@ func _check_project_keys() -> void:
 			"%s: a display name that's a key is translated in prompts (%s)" % [locale, _carrier.prompt])
 		_carrier.held = null
 
+	_check_edited_mount_spots()
+
 	# A project's translation of a kit key wins over the kit's own.
 	TranslationServer.set_locale("fr")
 	var override := Translation.new()
@@ -574,6 +596,50 @@ func _check_project_keys() -> void:
 	TranslationServer.set_locale("en")
 	expect(_spot(_held, blocked_hit).reason == "Something is in the way", "and English again")
 	_kit.remove_placement_host(snap_host)
+
+
+# A host editing the reason of a mount_point_spot() answer is honoured
+# (review on #28): a refusal it adds refuses, a refusal it clears accepts.
+func _check_edited_mount_spots() -> void:
+	TranslationServer.set_locale("en")
+	var host := EditingHost.new()
+	host.kit = _kit
+	host.position = Vector3(60, 0.5, 60)
+	var free_point := ItemMountPoint.new()
+	free_point.position = Vector3(0, 0.5, 0)
+	host.add_child(free_point)
+	var taken_point := ItemMountPoint.new()
+	taken_point.position = Vector3(0, 0.5, 5)
+	taken_point.occupant = _occupant
+	host.add_child(taken_point)
+	root.add_child(host)
+	_kit.add_placement_host(host)
+	var at_free := {position = Vector3(60, 1, 60), space = _kit.root_space}
+	var at_taken := {position = Vector3(60, 1, 65), space = _kit.root_space}
+
+	var s := _kit.snap_spot_for(_held, at_free)
+	expect(s.get("snap") == free_point and s.valid and s.reason == "" and s.reason_key == "",
+		"negative control: an untouched free point is valid (%s)" % s.get("reason"))
+	s = _kit.snap_spot_for(_held, at_taken)
+	expect(s.get("snap") == taken_point and not s.valid and s.reason == "The crate is already here"
+		and s.reason_key == "ITEM_KIT_REASON_MOUNT_TAKEN",
+		"negative control: an untouched taken point keeps its key (%s, %s)" % [s.get("reason"), s.get("reason_key")])
+	host.mode = "refuse"
+	s = _kit.snap_spot_for(_held, at_free)
+	expect(s.get("snap") == free_point and not s.valid and s.reason == "Not on this truck"
+		and s.reason_key == "TEST_HOST_REASON",
+		"a host's own refusal on a mount_point_spot() answer refuses, translated (%s, %s)"
+		% [s.get("reason"), s.get("reason_key")])
+	host.mode = "accept"
+	s = _kit.snap_spot_for(_held, at_taken)
+	expect(s.get("snap") == taken_point and s.valid and s.reason == "" and s.reason_key == "",
+		"a host clearing the reason of a taken point (and setting valid) accepts (%s, %s)"
+		% [s.get("reason"), s.get("reason_key")])
+	host.mode = "clear"
+	s = _kit.snap_spot_for(_held, at_taken)
+	expect(s.get("snap") == taken_point and not s.valid,
+		"negative control: an answer's own valid = false still refuses, as before #24")
+	_kit.remove_placement_host(host)
 
 
 func _finish() -> void:
