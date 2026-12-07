@@ -244,8 +244,10 @@ func snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
 ```
 
 `spot_for()` asks every host with `snap_spot()` first (`snap_spot_for(item, hit)`: a valid answer beats a refused one,
-then the nearest); an answer is returned as the spot, with `spot.snap` set (missing keys filled in), and `place_held()`
-hands it to the host's `place_item()` as usual. Project rules still run on a snapped spot; the overlap test and
+then the nearest); a valid answer is returned as the spot, with `spot.snap` set (missing keys filled in), and
+`place_held()` hands it to the host's `place_item()` as usual. A refused answer (a taken point, a wrong item) shows only
+when the surface spot is refused too (aiming at the host's body or the point's occupant); aiming at the floor past a
+vehicle, a valid surface spot wins over a nearby point that refuses the item. Project rules still run on a snapped spot; the overlap test and
 `accepts_placement()` don't (the host chose the point). Turn and grid don't apply. The carrier stays the only one that
 shows its ghost. Snapping is off with `item_kit/placement/snap_enabled` false, `carrier.snap_enabled = false`, or a
 hit with `snap_off = true`; with no host answering, placement is unchanged.

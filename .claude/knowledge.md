@@ -104,8 +104,9 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `snap_spot_for(item, hit)` asks every registered host that has it (valid beats refused, then nearest to
     `hit_world_position(hit)`), fills missing keys (`host`, `hit`, `space`, `through`, `normal` = basis.y, `parent`
     null, `snap`, `local_transform` from the host body), `valid` = `reason` empty, then runs the rules on a valid one
-    (not `fits()`, not `accepts_placement()`). `spot_for()` calls it **first** and returns its answer as is (turn/grid
-    ignored). Off when `snapping_enabled()` (setting `placement/snap_enabled`) is false, the hit has `snap_off = true`
+    (not `fits()`, not `accepts_placement()`). `spot_for()` calls it **first** and returns a **valid** answer as is
+    (turn/grid ignored); a refused answer is returned only if the surface spot is invalid too (else a refused point
+    near the line of sight would block placing on the floor past a vehicle; review on #27). Off when `snapping_enabled()` (setting `placement/snap_enabled`) is false, the hit has `snap_off = true`
     (carrier toggle), no hosts, or the hit has no `position`. `hit.ray_from` (hit-space coordinates, optional): the
     ray's start, so snapping can test the line of sight. `mount_point_spot(item, hit, points, host)` = default logic:
     per `ItemMountPoint` in the hit's World3D, distance from the point to the segment `ray_from → hit + dir *

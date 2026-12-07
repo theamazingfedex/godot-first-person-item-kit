@@ -42,6 +42,7 @@ var _carrier: ItemCarrier
 var _player: Node3D
 var _camera: Camera3D
 var _truck: RigidBody3D
+var _ground: StaticBody3D
 var _host: ItemMountHost
 var _hub: ItemMountPoint
 var _hub2: ItemMountPoint
@@ -291,6 +292,25 @@ func _remount() -> Variant:
 
 
 func _api() -> Variant:
+	# A refused snap doesn't take over a valid surface spot: aiming at the
+	# ground past the truck, the line of sight passing a hub that refuses.
+	var crate := ItemInstance.new(_crate_def)
+	for case in [[_wheel2, _hub, "occupied"], [crate, _hub2, "wrong tag"]]:
+		var item: ItemInstance = case[0]
+		var hub: ItemMountPoint = case[1]
+		var ground_hit := {position = Vector3(20, -4.5, 20), normal = Vector3.UP, collider = _ground,
+			space = _kit.root_space, ray_from = hub.global_position + Vector3(0, 0.1, 0)}
+		var refused := _kit.snap_spot_for(item, ground_hit)
+		expect(refused.get("snap") == hub and not refused.valid, "the hub refuses (%s): %s" % [case[2], refused.get("reason")])
+		var spot := _kit.spot_for(item, ground_hit, Vector3.FORWARD, Vector3.UP)
+		expect(spot.valid and spot.get("snap") == null, "%s hub near the line of sight: the ground spot wins (%s)"
+			% [case[2], spot.get("reason")])
+	# Aimed at the truck itself, the refused snap still explains why.
+	var truck_hit := {position = _hub2.global_position + _truck.global_basis.y * 0.001, normal = _truck.global_basis.y,
+		collider = _truck, space = _kit.root_space, ray_from = _hub2.global_position + _truck.global_basis.y}
+	var on_truck := _kit.spot_for(crate, truck_hit, Vector3.FORWARD, Vector3.UP)
+	expect(on_truck.get("snap") == _hub2 and on_truck.reason == "The crate doesn't go here",
+		"negative control: on the host's body the refused snap is shown (%s)" % on_truck.get("reason"))
 	# mount_item() from code.
 	var w := _kit.spawn_mounted(_wheel_def)
 	expect(not _host.mount_item(w, _hub), "negative control: mount_item() on a taken hub refuses")
@@ -368,10 +388,10 @@ func _press(verb: String, pressed: bool) -> void:
 
 
 func _setup() -> Variant:
-	var ground := StaticBody3D.new()
-	_add_box(ground, Vector3.ZERO, Vector3(50, 1, 50))
-	ground.position.y = -5.0
-	root.add_child(ground)
+	_ground = StaticBody3D.new()
+	_add_box(_ground, Vector3.ZERO, Vector3(50, 1, 50))
+	_ground.position.y = -5.0
+	root.add_child(_ground)
 	# The truck's bed: its top face passes through the body's origin.
 	_truck = RigidBody3D.new()
 	_truck.gravity_scale = 0.0

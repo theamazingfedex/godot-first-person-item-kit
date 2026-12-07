@@ -481,12 +481,16 @@ func detach(item: ItemInstance) -> void:
 ## surface_frame(hit): the space's +Y unless the hit, a frame provider or a
 ## placement host gives a body's frame (a tilted vehicle).
 ## Snapping comes first: if a placement host snaps the item to one of its
-## points (snap_spot_for()), that spot is returned instead (with `snap`
-## set; turn and grid don't apply to it).
+## points (snap_spot_for()) and the snap is valid, that spot is returned
+## instead (with `snap` set; turn and grid don't apply to it). A refused
+## snap (a taken point, an item it doesn't take) is returned only when the
+## surface spot is refused too (aiming at the host's body or the point's
+## occupant), so it explains why; a valid surface spot near a mount (the
+## floor past a vehicle) wins over it.
 func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Vector3, turn := 0.0,
 		grid := 0.0, grid_origin := Vector3.ZERO) -> Dictionary:
 	var snapped := snap_spot_for(item, hit)
-	if not snapped.is_empty():
+	if not snapped.is_empty() and snapped.valid:
 		return snapped
 	var def := item.definition
 	var space: ItemSpace = hit.get("space", root_space)
@@ -535,6 +539,8 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 			var why: Variant = spot.host.call(&"accepts_placement", item, hit)
 			spot.reason = why if why is String else ""
 	spot.valid = spot.reason.is_empty()
+	if not spot.valid and not snapped.is_empty():
+		return snapped
 	return spot
 
 
