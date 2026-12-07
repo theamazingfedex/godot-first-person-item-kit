@@ -125,7 +125,7 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `show_spot_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
@@ -241,14 +241,35 @@ show theirs. An owned ghost hangs from, in this order:
 Its physics interpolation is reset on every call, reparenting included, so it never streaks.
 `kit.hide_owned_ghost(ghost_owner)` / `kit.owned_ghost(ghost_owner)` hide / return one owner's ghost (null: the ownerless
 one). `hide_ghost()` hides **every** ghost, owned ones too; `ghost()` is the ownerless ghost, else the most recently
-shown one. `ItemCarrier` uses the owned variants with `ghost_owner()` (default: the body it's a child of; override to
-use the eye or a node of your own) and its spot's host; if `ghost_owner()` returns null it calls `show_ghost()` /
-`hide_ghost()` as before.
+shown one. `ItemCarrier` shows its ghost with `kit.show_spot_ghost(ghost_owner(), item, spot)` (the owned ghost, with
+the spot's host; `ghost_owner()` defaults to the body it's a child of; override to use the eye or a node of your own)
+and hides it with `hide_owned_ghost()`; if `ghost_owner()` returns null it calls `show_ghost()` / `hide_ghost()` as
+before.
+
+**A host's own ghost.** Where an item looks different once attached (a vehicle part whose attached form isn't its loose
+model), the host can draw the preview with one more optional method:
+
+```gdscript
+# Optional: the node to preview this item at this spot as, or null for the item's own model.
+func ghost_visual(item: ItemInstance, spot: Dictionary) -> Node3D:
+	return attached_form_of(item).instantiate() # a new node, no parent: the kit owns it
+```
+
+`kit.show_spot_ghost(ghost_owner, item, spot)` (what the carrier calls) uses it when `spot.host` has it. The node is
+placed at the spot (its own transform is kept, in the item's frame), hangs where any owned ghost would (host body >
+owner > world, above), and the kit makes it inert (bodies and areas become plain `Node3D`s, collision shapes and joints
+go, CSG stops colliding, processing is off: nothing in it takes rays or touches the scene), tints it with the ghost
+materials (`ItemVisualsDefault.GHOST` where the spot is valid, `GHOST_BAD` where not) and frees it when it's hidden or
+rebuilt. It's cached: the hook is asked again only when the item, `spot.valid`, the space, the host or `spot.snap`
+(null if the spot has none) change. Null, a node that already has a parent, or no method: the item's own model, as
+before. `show_owned_ghost(..., host)` uses the hook too, with a spot holding only `transform`, `valid`, `space` and
+`host`. With no hook, `show_spot_ghost()` just calls `show_owned_ghost()`.
 
 **Overriding the ghost in a subclass:** an `ItemKit` subclass that overrides `show_ghost()` or `hide_ghost()` does
 **not** see the carriers' owned ghosts unless it also overrides `show_owned_ghost()` / `hide_owned_ghost()` (or its
-carriers return null from `ghost_owner()`, which routes them back through `show_ghost()`). The old signatures are
-unchanged, so such overrides still compile.
+carriers return null from `ghost_owner()`, which routes them back through `show_ghost()`). An override of
+`show_owned_ghost()` sees every carrier ghost except those a host draws with `ghost_visual()` (override
+`show_spot_ghost()` for those). The old signatures are unchanged, so such overrides still compile.
 
 ## Impossible Portals
 

@@ -151,11 +151,12 @@ func carrier_velocity() -> Vector3:
 
 
 ## The node this carrier's placement ghost belongs to and moves with
-## (ItemKit.show_owned_ghost()): the body the carrier is a child of, so the
-## ghost keeps up with a player riding what they place onto, and each carrier
-## (split screen) has its own ghost. Override to follow another node (the
-## eye, a dedicated node). Null: the carrier uses ItemKit.show_ghost() /
-## hide_ghost() as before (one ownerless ghost in the space, no host body).
+## (ItemKit.show_spot_ghost(), which a host's ghost_visual() can draw): the
+## body the carrier is a child of, so the ghost keeps up with a player riding
+## what they place onto, and each carrier (split screen) has its own ghost.
+## Override to follow another node (the eye, a dedicated node). Null: the
+## carrier uses ItemKit.show_ghost() / hide_ghost() as before (one ownerless
+## ghost in the space, no host body, no ghost_visual()).
 func ghost_owner() -> Node3D:
 	return get_parent() as Node3D
 
@@ -458,7 +459,7 @@ func _update_spot() -> void:
 	_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
 	var o := ghost_owner()
 	if o != null:
-		kit.show_owned_ghost(o, held, _spot.transform, _spot.valid, _spot.space, _spot.get("host"))
+		kit.show_spot_ghost(o, held, _spot)
 	else:
 		kit.show_ghost(held, _spot.transform, _spot.valid, _spot.space)
 	held.visual.visible = false
