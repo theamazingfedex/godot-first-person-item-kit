@@ -226,13 +226,16 @@ Truck (RigidBody3D)
 ```
 
 In placement mode, an item brought near a point (within its `snap_radius` of the line of sight, so an empty point with
-nothing to hit still snaps, or of the hit) snaps onto it: the item's origin on the point, with the point's axes (+Y
+nothing to hit still snaps, or of the hit; never through a surface that isn't the host's, such as a wall between)
+snaps onto it: the item's origin on the point, with the point's axes (+Y
 out of a floor mount, +Z out of a wall mount). A click mounts it there through the host (`kit.mount()`, `item.host`
 = the host), drawn under the point with a body of its own the gaze finds, so it rides the vehicle; removal mode takes
 it back off and frees the point. A point that's taken, or whose tags don't fit the item (`ItemDefinition.tags`: none of
 `rejected_tags`, one of `accepted_tags` unless that's empty; `EXACT` or `PREFIX` matching), gives a red ghost with the
 reason. A spot on the body away from the points is refused ("Put it on a mount point") unless the host's
 `free_placement` is on. `mount_item(item, point)` mounts from code (a vehicle that starts with its wheels on).
+`ItemMountHost` shows the default ghost (the item's own model, locked on the point as the vehicle moves); a subclass may
+add `ghost_visual(item, spot)` for a ghost per point (`spot.snap`), rebuilt whenever the snap target changes.
 
 A host of your own snaps with one more optional method; `kit.mount_point_spot()` is the default logic, to reuse:
 

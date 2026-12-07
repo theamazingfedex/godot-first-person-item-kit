@@ -144,6 +144,8 @@ func _snapped() -> Variant:
 	var ghost := _kit.owned_ghost(_player)
 	expect(ghost != null and ghost.get_meta(&"item_kit_ghost")[1] == true, "a good ghost")
 	expect(ghost != null and ghost.get_parent() == _truck, "the ghost rides the host body")
+	expect(ghost != null and ghost.global_transform.is_equal_approx(_hub.snap_transform()),
+		"the snapped ghost (ItemMountHost: the default ghost) is locked on the hub of the moving truck")
 	# Worked out now, on the moving truck: exactly on the hub.
 	var now := _kit.spot_for(_wheel, _hit_now(), -_camera.global_basis.z, _camera.global_basis.y)
 	expect(now.get("snap") == _hub and (now.transform as Transform3D).is_equal_approx(_hub.snap_transform()),
@@ -305,6 +307,16 @@ func _api() -> Variant:
 		var spot := _kit.spot_for(item, ground_hit, Vector3.FORWARD, Vector3.UP)
 		expect(spot.valid and spot.get("snap") == null, "%s hub near the line of sight: the ground spot wins (%s)"
 			% [case[2], spot.get("reason")])
+	# A point behind a surface that isn't the host's (a wall between) isn't
+	# snapped to; on the host's own body it is.
+	var up := _truck.global_basis.y
+	var wall_hit := {position = _hub2.global_position + up * 0.1, normal = up, collider = _ground,
+		space = _kit.root_space, ray_from = _hub2.global_position + up * 1.1}
+	expect(_kit.snap_spot_for(_wheel2, wall_hit).get("snap") != _hub2, "a hub behind a wall doesn't capture the ghost")
+	wall_hit.collider = _truck
+	expect(_kit.snap_spot_for(_wheel2, wall_hit).get("snap") == _hub2,
+		"negative control: the same hub just under the host's own surface snaps")
+	_check_ghost_visual()
 	# Aimed at the truck itself, the refused snap still explains why.
 	var truck_hit := {position = _hub2.global_position + _truck.global_basis.y * 0.001, normal = _truck.global_basis.y,
 		collider = _truck, space = _kit.root_space, ray_from = _hub2.global_position + _truck.global_basis.y}
@@ -337,6 +349,26 @@ func _api() -> Variant:
 	hit.snap_off = true
 	expect(_kit.snap_spot_for(_wheel2, hit).is_empty(), "negative control: snap_off")
 	return 1
+
+
+# A mount host with a ghost_visual() of its own (#23): the ghost goes
+# through it and is rebuilt when the snap target changes.
+func _check_ghost_visual() -> void:
+	var gh := _GhostHost.new()
+	var owner := Node3D.new()
+	root.add_child(owner)
+	var spot := {transform = Transform3D.IDENTITY, valid = true, space = _kit.root_space, host = gh, snap = _hub}
+	_kit.show_spot_ghost(owner, _wheel2, spot)
+	var first := _kit.owned_ghost(owner)
+	expect(gh.calls == [_hub], "ghost_visual() drew the snapped ghost (%s)" % [gh.calls])
+	_kit.show_spot_ghost(owner, _wheel2, spot)
+	expect(gh.calls.size() == 1 and _kit.owned_ghost(owner) == first, "negative control: same snap, no rebuild")
+	spot.snap = _hub2
+	_kit.show_spot_ghost(owner, _wheel2, spot)
+	expect(gh.calls == [_hub, _hub2] and _kit.owned_ghost(owner) != first, "another snap target: rebuilt")
+	_kit.hide_owned_ghost(owner)
+	owner.queue_free()
+	gh.free()
 
 
 func _host_leaves() -> Variant:
@@ -463,3 +495,11 @@ func _add_box(body: Node3D, at: Vector3, size: Vector3) -> void:
 	cs.shape = b
 	cs.position = at
 	body.add_child(cs)
+
+
+class _GhostHost extends ItemMountHost:
+	var calls := []
+
+	func ghost_visual(_item: ItemInstance, spot: Dictionary) -> Node3D:
+		calls.append(spot.get("snap"))
+		return Node3D.new()

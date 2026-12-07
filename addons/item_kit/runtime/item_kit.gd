@@ -616,7 +616,9 @@ func snap_spot_for(item: ItemInstance, hit: Dictionary) -> Dictionary:
 ## it; a host of your own can call it from its snap_spot()): the spot on
 ## the point among `points` nearest the hit within the point's snap_radius
 ## (nearest the line of sight from `hit.ray_from` to the hit, when the hit
-## has it), preferring a point that takes the item. The item's origin goes
+## has it; on the host's own body a little past the hit too), preferring a
+## point that takes the item. A point behind a surface that isn't the
+## host's (a wall between) isn't snapped to. The item's origin goes
 ## on the point with the point's axes (+Y out of a floor mount, +Z out of a
 ## wall mount). `snap` is the point; `reason` its refusal (ItemMountPoint.
 ## refusal(): taken, or a tag that doesn't match). {} if no point is near,
@@ -636,6 +638,20 @@ func mount_point_spot(item: ItemInstance, hit: Dictionary, points: Array, host: 
 	# Looking at what's on a point is looking at the point.
 	var under := item_from_hit(hit)
 	var under_root: ItemInstance = root_of(under) if under != null else null
+	# Whether the hit is on the host (its body, or an item it holds). Off
+	# the host, a point behind the surface hit (through a wall or floor)
+	# can't be snapped to.
+	var on_host := under_root != null and under_root.host == host
+	var collider: Object = hit.get("collider")
+	if collider == null and hit.has("collider_id"):
+		collider = instance_from_id(hit.collider_id)
+	var n := collider as Node
+	while n != null and not on_host:
+		on_host = n == body
+		n = n.get_parent()
+	var facing := Vector3.ZERO
+	if not on_host and hit.has("normal"):
+		facing = (to_world.basis * (hit.normal as Vector3)).normalized()
 	var best: ItemMountPoint = null
 	var best_ok := false
 	var best_distance := INF
@@ -644,10 +660,12 @@ func mount_point_spot(item: ItemInstance, hit: Dictionary, points: Array, host: 
 		if point == null or not point.is_inside_tree():
 			continue
 		var where := point.global_position
-		# The line of sight counts a little past the hit (a point just
-		# behind the surface hit).
-		var d := Geometry3D.get_closest_point_to_segment(where, from, at + dir * point.snap_radius) \
-			.distance_to(where)
+		if (where - at).dot(facing) < -0.02:
+			continue
+		# On the host, the line of sight counts a little past the hit (a
+		# point just under the host's surface).
+		var end: Vector3 = at + dir * point.snap_radius if on_host else at
+		var d := Geometry3D.get_closest_point_to_segment(where, from, end).distance_to(where)
 		if under_root != null and point.occupant == under_root:
 			d = 0.0
 		if d > point.snap_radius:

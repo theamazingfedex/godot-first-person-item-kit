@@ -110,7 +110,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     (carrier toggle), no hosts, or the hit has no `position`. `hit.ray_from` (hit-space coordinates, optional): the
     ray's start, so snapping can test the line of sight. `mount_point_spot(item, hit, points, host)` = default logic:
     per `ItemMountPoint` in the hit's World3D, distance from the point to the segment `ray_from → hit + dir *
-    snap_radius` (just the hit without `ray_from`), 0 if the hit names the point's occupant (an occupant hides its
+    snap_radius` (extension only when the hit is on the host: its body or an item it holds; just the hit without
+    `ray_from`; off the host a point behind the hit surface, dot with the hit normal < -2 cm, is skipped), 0 if the hit names the point's occupant (an occupant hides its
     point); within `snap_radius`; a point that takes the item beats one that refuses, then nearest; transform =
     `point.snap_transform()` (orthonormalized) mapped into the hit's space; `snap` = the point; `reason` =
     `point.refusal(item)`. The carrier stays the only writer of its ghost; sibling #23 keys the ghost cache by
@@ -126,7 +127,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `free_placement`; `place_item` needs `spot.snap` = one of its points that takes the item (or free_placement),
     `kit.mount(item, spot.space, self)`, then builds under the point a visual + a StaticBody3D (item layer, mask 0,
     exception with the body, shapes tagged by `add_group_shapes`) and sets `occupant`. `mount_item(item, point,
-    space)` from code. `can_remove` "" ; `remove_item` frees nodes + point (a member: nodes freed, group rebuilt by
+    space)` from code. No `ghost_visual` of its own (default ghost, locked on the host body); a subclass adding one
+    gets #23's snap-keyed rebuilds. `can_remove` "" ; `remove_item` frees nodes + point (a member: nodes freed, group rebuilt by
     `_sync` once the kit took it). `_sync` lets go of items no longer MOUNTED with host = self / not in `kit.items`.
   - Removal (#16): `removal_refusal(item) -> String` ("" = may come off; LOOSE/HELD get a reason; a MOUNTED group
     asks `root.host.can_remove(item)` if the method exists, about the aimed member). `take_off(item, hand) -> bool`:
