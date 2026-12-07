@@ -18,7 +18,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 | `plugin.gd/.cfg` | Editor plugin; only shows the settings. Nothing needs it at run time |
 | `data/` | `ItemDefinition`, `ItemCategory`, `ItemTrait` (base), `ItemGenerator` (abstract base), `ItemCatalog` (static), `ItemMarker`, `ItemVisualsDefault` |
 | `geometry/` | `ItemGeometry` (shapes, corners, markers from a model), `placement_math.gd` (no class_name; preload it), `ItemCarryMath` |
-| `runtime/` | `ItemKit` (manager node), `ItemInstance`, `ItemSpace`, `ItemPassage`, `ItemRay` |
+| `runtime/` | `ItemKit` (manager node), `ItemInstance`, `ItemSpace`, `ItemPassage`, `ItemRay`, `ItemMountPoint`, `ItemMountHost` |
 | `interaction/` | `ItemCarrier` (the player's hands node) |
 | `bridges/impossible_portals/` | `ItemPortalsBridge`, `ItemPortalPassage` |
 | `demo/` | `demo.tscn` (main scene of this repo), three items |
@@ -100,6 +100,33 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     placing, returns false). `placement_host_for` first checks the hit item: a MOUNTED group whose `host` is a
     registered host → that host (a mounted item's own body needn't be under the host body). A spot on a MOUNTED item
     with no host is refused "Nothing here takes it" (fixing it in the world would leave it behind).
+  - Snapping (#22): optional host hook `snap_spot(item, hit) -> Dictionary` (a whole spot or {}).
+    `snap_spot_for(item, hit)` asks every registered host that has it (valid beats refused, then nearest to
+    `hit_world_position(hit)`), fills missing keys (`host`, `hit`, `space`, `through`, `normal` = basis.y, `parent`
+    null, `snap`, `local_transform` from the host body), `valid` = `reason` empty, then runs the rules on a valid one
+    (not `fits()`, not `accepts_placement()`). `spot_for()` calls it **first** and returns its answer as is (turn/grid
+    ignored). Off when `snapping_enabled()` (setting `placement/snap_enabled`) is false, the hit has `snap_off = true`
+    (carrier toggle), no hosts, or the hit has no `position`. `hit.ray_from` (hit-space coordinates, optional): the
+    ray's start, so snapping can test the line of sight. `mount_point_spot(item, hit, points, host)` = default logic:
+    per `ItemMountPoint` in the hit's World3D, distance from the point to the segment `ray_from → hit + dir *
+    snap_radius` (just the hit without `ray_from`), 0 if the hit names the point's occupant (an occupant hides its
+    point); within `snap_radius`; a point that takes the item beats one that refuses, then nearest; transform =
+    `point.snap_transform()` (orthonormalized) mapped into the hit's space; `snap` = the point; `reason` =
+    `point.refusal(item)`. The carrier stays the only writer of its ghost; sibling #23 keys the ghost cache by
+    `spot.get("snap")`.
+  - **`ItemMountPoint`** (Marker3D): `accepted_tags` (empty = any), `rejected_tags`, `tag_match` EXACT/PREFIX (item
+    tag `begins_with` the wanted one), `snap_radius` 0.5, `occupant` (host-maintained); `is_occupied()` (occupant
+    still MOUNTED), `refusal(item)` ("The X is already here" / "The X doesn't go here"), `matches_any`,
+    `snap_transform()`.
+  - **`ItemMountHost`** (Node3D on the body): `_enter_tree` finds the kit (`ItemKit.of`), `add_placement_host(self)`,
+    connects kit signals (picked_up/removed/mounted/placed/dropped → `_sync`); `_exit_tree` unregisters.
+    `placement_body()` = `body` export or parent; `mount_points()` = ItemMountPoints under the host node;
+    `snap_spot` → `kit.mount_point_spot`; `accepts_placement` refuses ("Put it on a mount point") unless
+    `free_placement`; `place_item` needs `spot.snap` = one of its points that takes the item (or free_placement),
+    `kit.mount(item, spot.space, self)`, then builds under the point a visual + a StaticBody3D (item layer, mask 0,
+    exception with the body, shapes tagged by `add_group_shapes`) and sets `occupant`. `mount_item(item, point,
+    space)` from code. `can_remove` "" ; `remove_item` frees nodes + point (a member: nodes freed, group rebuilt by
+    `_sync` once the kit took it). `_sync` lets go of items no longer MOUNTED with host = self / not in `kit.items`.
   - Removal (#16): `removal_refusal(item) -> String` ("" = may come off; LOOSE/HELD get a reason; a MOUNTED group
     asks `root.host.can_remove(item)` if the method exists, about the aimed member). `take_off(item, hand) -> bool`:
     MOUNTED → `root.host.remove_item(item)` if it exists (false → stays), then `pick_up()` (FIXED/ATTACHED: the
@@ -171,7 +198,10 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   sets `held`, removal off, `item_removed_by_hand`), `set_removing(on)` (only with empty, usable hands),
   `removal_hold_seconds()` (`removal_hold_time` export, <0 = setting), `removal_target()`, `release(extra_speed, thrown)`, `drop_spot()` (hold point, kept clear of the
   body, pulled in front of obstacles, mapped across passages, velocity = carrier + swing throw), `set_placing()`,
-  `placement_spot()`, `place_held()`, `charged_speed()`. Input: interact (E) pick up LOOSE / drop; primary (LMB) click = drop,
+  `placement_spot()`, `place_held()`, `charged_speed()`, `snap_enabled` export (per-carrier snap toggle).
+  `_update_spot` uses `ItemRay.trace` (same hit as `cast`), adds `ray_from` (= `trace.through * eye`) and, toggle
+  off, `snap_off` to the hit; on a miss it asks `kit.snap_spot_for(held, {position = trace.end, space, through,
+  ray_from})` (an empty mount in mid-air), else no spot as before. Snapped valid prompt: "Click to mount the X here". Input: interact (E) pick up LOOSE / drop; primary (LMB) click = drop,
   hold > `throw_hold_time` then release = charged throw; place_mode (F); place_rotate (R, quarter turn);
   place_further/closer (wheel); place_grid (G); place_cancel (RMB, also leaves removal mode). remove_mode (F too:
   checked first with `held == null`, so F while holding stays place_mode): removal mode `removing`; while on (or while
@@ -194,7 +224,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 `catalog/roots` `["res://items"]` · `visuals/builder_script` `""` · `physics/static_mask` 1 · `physics/item_layer` 4 ·
 `physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
 place_further, place_closer, place_grid, place_cancel, remove_mode}` = action **names** (`item_kit_*`; remove_mode
-also F) · `interaction/removal_hold_time` 0.75. Missing actions are added
+also F) · `interaction/removal_hold_time` 0.75 · `placement/snap_enabled` true. Missing actions are added
 to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
 `DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
 
@@ -254,7 +284,10 @@ RigidBody3D via carrier input: no host unchanged and left behind, rule then host
 R/wheel/G, rides the body, host recorded/cleared), `ghost` (no owner/host unchanged, owner follows, host-locked on
 a moving rolled body, host not drawn falls through, two carriers two ghosts, hide one keeps the other,
 hide_ghost() hides owned ones, ghost() most recent, null ghost_owner() falls back, old-signature overrides compile),
-`removal` (removal mode via `root.push_input`, F sent as a real key since place_mode/remove_mode share it; a game
+`mount_snap` (#22: ItemMountHost on a moving rolled RigidBody3D via carrier input: no host no snap, self-registers,
+snap + click mounts and rides, gaze finds it, occupied / wrong-tag red ghosts with reasons, empty roof mount the ray
+misses still snaps, rule refuses a snap, setting + carrier toggle off, removal frees the point and it remounts,
+`mount_item`, tag matching, unregisters on exit), `removal` (removal mode via `root.push_input`, F sent as a real key since place_mode/remove_mode share it; a game
 listener node added before the player checks primary is consumed; fixed/attached/host-mounted, refusals,
 cancels, authority, `tag_item_nodes`, mounted-group member), `portal_bridge`, `demo`.
 

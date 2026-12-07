@@ -13,7 +13,9 @@ extends Node
 ## - place_mode (F): placement mode on/off while carrying.
 ##   place_rotate (R) turns it a quarter, place_further / place_closer
 ##   (wheel) move the spot, place_grid (G) cycles the snap grid,
-##   place_cancel (right mouse) leaves placement mode.
+##   place_cancel (right mouse) leaves placement mode. Near a mount point
+##   of a placement host (ItemMountHost) the ghost snaps onto it (red, with
+##   the reason, if the point won't take the item); a click mounts it.
 ## - remove_mode (F too, with an empty hand): removal mode on/off. While
 ##   it's on, holding primary on a fixed, attached or mounted item for
 ##   item_kit/interaction/removal_hold_time (0.75 s) takes it off (with
@@ -57,6 +59,10 @@ signal item_removed_by_hand(item: ItemInstance)
 @export var place_distance_min := 0.75
 @export var place_distance_max := 6.0
 @export var place_distance_step := 0.25
+## Placement snaps to mount points (ItemMountPoint, see
+## ItemKit.snap_spot_for()) near the line of sight. Off: this carrier never
+## snaps (the item_kit/placement/snap_enabled setting turns it off for all).
+@export var snap_enabled := true
 ## Snap grid sizes place_grid cycles through (0 is off).
 @export var grid_sizes: Array[float] = [0.0, 0.25, 0.5, 1.0]
 ## A charged throw's speed at full charge, and how long full charge takes.
@@ -450,12 +456,24 @@ func _update_removal(delta: float) -> void:
 
 func _update_spot() -> void:
 	var e := eye_transform()
-	var hit := ItemRay.cast(kit, carrier_space(), e.origin, e.origin - e.basis.z * place_distance, exclude())
+	var trace := ItemRay.trace(kit, carrier_space(), e.origin, e.origin - e.basis.z * place_distance, exclude())
+	var hit: Dictionary = trace.hit
+	# Where the ray started, in the hit's space: a mount point near the line
+	# of sight snaps even if the ray hit something else (or nothing).
+	var ray_from: Vector3 = (trace.through as Transform3D) * e.origin
 	if hit.is_empty():
-		_spot = {}
-		_carrier_hide_ghost()
-		return
-	_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
+		# Nothing hit: only a snap can give a spot (an empty mount point has
+		# nothing to hit), probing where the ray ended.
+		var probe := {position = trace.end, space = trace.space, through = trace.through, ray_from = ray_from}
+		_spot = kit.snap_spot_for(held, probe) if snap_enabled else {}
+		if _spot.is_empty():
+			_carrier_hide_ghost()
+			return
+	else:
+		hit.ray_from = ray_from
+		if not snap_enabled:
+			hit.snap_off = true
+		_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
 	var o := ghost_owner()
 	if o != null:
 		kit.show_owned_ghost(o, held, _spot.transform, _spot.valid, _spot.space, _spot.get("host"))
@@ -470,8 +488,12 @@ func _update_prompt() -> void:
 	if held == null:
 		prompt = _empty_hand_prompt(_removal_aimed)
 	elif placing:
-		prompt = (_spot.reason if not _spot.is_empty() and not _spot.valid
-			else "Click to place the %s   |   R: turn   |   G: grid" % held.definition.display_name)
+		if not _spot.is_empty() and not _spot.valid:
+			prompt = _spot.reason
+		elif _spot.get("snap") != null:
+			prompt = "Click to mount the %s here" % held.definition.display_name
+		else:
+			prompt = "Click to place the %s   |   R: turn   |   G: grid" % held.definition.display_name
 	else:
 		prompt = "Click to drop, hold to throw the %s   |   F: place it" % held.definition.display_name
 
