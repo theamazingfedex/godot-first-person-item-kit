@@ -1,0 +1,6 @@
+keys,en,fr
+TEST_HOST_REASON,Not on this truck,Pas sur ce camion
+TEST_RULE_TOO_FAR,The {item} is {metres} m too far,{item} est trop loin de {metres} m
+TEST_REMOVE_FIRST,Take the {item} off the rack first,Retirez d'abord {item} du porte-bagages
+TEST_SNAP_REFUSED,The {item} won't fit the {point},{item} ne rentre pas dans {point}
+TEST_ITEM_LAMP,lamp,lampe

@@ -16,6 +16,13 @@ extends Node3D
 ## - add_rule(callable): a placement rule, `func(ctx: Dictionary) -> String`
 ##   returning why a spot is refused ("" for fine); ctx has item, spot,
 ##   space, hit.
+##
+## Every reason (the kit's, a rule's, a host's) is a translation key or plain
+## text, or `[key, {placeholder = value}]` (that form needs the rule to
+## return a Variant). The kit shows it through ItemKitText.text() (the
+## project's translations, then the kit's language file), so `spot.reason`
+## is the text shown and `spot.reason_key` / `spot.reason_args` what it came
+## from (see ItemKitText).
 ## - add_passage(passage): an opening rays and drops go through (see
 ##   ItemPassage). The Impossible Portals bridge adds one for its portals.
 ## - add_placement_host(host): a body (a vehicle) that takes items placed on
@@ -141,8 +148,8 @@ func remove_passage(passage: ItemPassage) -> void:
 ## shapes, or its descendants' shapes, are hit) or any object with
 ## `placement_body() -> Node3D` naming that body. It answers:
 ## - `accepts_placement(item: ItemInstance, hit: Dictionary) -> String`
-##   (optional): "" to accept, else why not (shown as the prompt, with a red
-##   ghost). Runs after the kit's own checks and the rules (add_rule()).
+##   (optional): "" to accept, else why not (a translation key or plain
+##   text, or `[key, args]`; shown as the prompt, with a red ghost). Runs after the kit's own checks and the rules (add_rule()).
 ## - `place_item(item: ItemInstance, spot: Dictionary) -> bool`: takes the
 ##   item, typically `kit.mount(item, space, self)` and nodes of its own at
 ##   `spot.local_transform` under its body; true if it did. False leaves the
@@ -150,7 +157,8 @@ func remove_passage(passage: ItemPassage) -> void:
 ## Removal (ItemCarrier's removal mode, take_off()): for a MOUNTED item it
 ## owns (ItemInstance.host), a host may also answer, both optional:
 ## - `can_remove(item: ItemInstance) -> String`: "" to let it come off, else
-##   why not (shown as the prompt; "Take the light off the rack first").
+##   why not (a translation key or plain text, or `[key, args]`; shown as
+##   the prompt; "Take the light off the rack first").
 ##   Asked about the item aimed at (a member of a mounted group is asked
 ##   about through its group's root's host). Without it: always allowed.
 ## - `remove_item(item: ItemInstance) -> bool`: let go of it (free the nodes
@@ -391,23 +399,31 @@ func mount(item: ItemInstance, space: ItemSpace = null, host: Object = null) -> 
 
 
 ## Why `item` can't be taken off what it's on into a hand (removal mode), or
-## "" if it can. Only items that aren't loose come off this way: FIXED and
-## ATTACHED ones always can; a MOUNTED one (or a member of a mounted group)
-## asks its group's owner (ItemInstance.host), `can_remove(item) -> String`
-## if the host has it. Loose and held items get a reason.
+## "" if it can, as the text to show (translated, see ItemKitText; the key
+## is in removal_reason()). Only items that aren't loose come off this way:
+## FIXED and ATTACHED ones always can; a MOUNTED one (or a member of a
+## mounted group) asks its group's owner (ItemInstance.host),
+## `can_remove(item)` if the host has it: a String (a translation key or
+## plain text, "" = it may) or `[key, {placeholder = value}]`. Loose and
+## held items get a reason.
 func removal_refusal(item: ItemInstance) -> String:
+	return removal_reason(item).reason
+
+
+## removal_refusal() with the untranslated key: `{reason, reason_key,
+## reason_args}` (see ItemKitText.reason()), all empty if it may come off.
+func removal_reason(item: ItemInstance) -> Dictionary:
 	if item == null:
-		return "Nothing to take off"
+		return ItemKitText.reason("ITEM_KIT_REASON_NOTHING_TO_TAKE_OFF")
 	var group := root_of(item)
 	if item.state == State.HELD or group.state == State.HELD:
-		return "It's in a hand"
+		return ItemKitText.reason("ITEM_KIT_REASON_IN_A_HAND")
 	if item.state == State.LOOSE:
-		return "It isn't on anything"
+		return ItemKitText.reason("ITEM_KIT_REASON_NOT_ON_ANYTHING")
 	if group.state == State.MOUNTED and group.host != null and is_instance_valid(group.host) \
 			and group.host.has_method(&"can_remove"):
-		var why: Variant = group.host.call(&"can_remove", item)
-		return why if why is String else ""
-	return ""
+		return ItemKitText.reason(group.host.call(&"can_remove", item))
+	return ItemKitText.reason("")
 
 
 ## Takes an item that isn't loose (and what's on it) off what it's on, into
@@ -466,8 +482,10 @@ func detach(item: ItemInstance) -> void:
 # --- Placement ---------------------------------------------------------------------
 
 ## Where `item` would go against the surface of a hit from ItemRay.cast():
-## {transform, normal, space, through, parent, host, hit, valid, reason}
-## (plus local_transform on a host). `forward` and
+## {transform, normal, space, through, parent, host, hit, valid, reason,
+## reason_key, reason_args} (plus local_transform on a host). `reason` is
+## the text shown ("" when valid), `reason_key` the key (or plain text) it
+## came from and `reason_args` its values (see ItemKitText.reason()). `forward` and
 ## `up_hint` are the viewer's, in the coordinates the ray started in (the
 ## hit's `through` maps them across passages); `turn` turns it about the
 ## surface's normal; `grid` > 0 snaps it to a grid of that size from
@@ -508,7 +526,7 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 	if grid > 0.0:
 		pos = frame * _PlacementMath.snap_position(def, basis_f, to_frame * pos, n_f, to_frame * grid_origin, grid)
 	var spot := {transform = Transform3D(frame * basis_f, pos), normal = n, space = space, through = through,
-		parent = null, host = null, hit = hit, valid = false, reason = ""}
+		parent = null, host = null, hit = hit, valid = false, reason = "", reason_key = "", reason_args = {}}
 	var under := item_from_hit(hit)
 	if under != null and root_of(under).state == State.FIXED:
 		spot.parent = under
@@ -520,25 +538,22 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 			var to_world := space.space_to_world() * (spot.transform as Transform3D)
 			spot.local_transform = host_body.global_transform.affine_inverse() * to_world
 	if not _PlacementMath.surface_ok(def, n_f):
-		spot.reason = "It goes on %s" % _PlacementMath.surface_name(def)
+		_kit_set_reason(spot, "ITEM_KIT_REASON_SURFACE_" + _PlacementMath.surface_key(def))
 	elif under != null and root_of(under).state == State.LOOSE:
-		spot.reason = "Place it on something that isn't loose"
+		_kit_set_reason(spot, "ITEM_KIT_REASON_ON_LOOSE")
 	elif under != null and root_of(under).state == State.MOUNTED and spot.host == null:
 		# Fixed in the world, it would be left behind by what the item rides.
-		spot.reason = "Nothing here takes it"
+		_kit_set_reason(spot, "ITEM_KIT_REASON_NO_HOST")
 	elif not fits(item, space, spot.transform):
-		spot.reason = "Something is in the way"
+		_kit_set_reason(spot, "ITEM_KIT_REASON_BLOCKED")
 	else:
 		var ctx := {item = item, spot = spot, space = space, hit = hit}
 		for rule in rules:
-			var reason: String = rule.call(ctx)
-			if not reason.is_empty():
-				spot.reason = reason
+			if _kit_set_reason(spot, rule.call(ctx)):
 				break
-		if spot.reason.is_empty() and spot.host != null and spot.host.has_method(&"accepts_placement"):
-			var why: Variant = spot.host.call(&"accepts_placement", item, hit)
-			spot.reason = why if why is String else ""
-	spot.valid = spot.reason.is_empty()
+		if spot.reason_key.is_empty() and spot.host != null and spot.host.has_method(&"accepts_placement"):
+			_kit_set_reason(spot, spot.host.call(&"accepts_placement", item, hit))
+	spot.valid = spot.reason_key.is_empty()
 	if not spot.valid and not snapped.is_empty():
 		return snapped
 	return spot
@@ -557,10 +572,11 @@ func snapping_enabled() -> bool:
 ## asked; a valid answer beats a refused one, then the one nearest the hit
 ## wins. An answer is a whole spot: `transform` (in the hit's space),
 ## `local_transform` (in the host body's frame), `reason` ("" = fine; else
-## why not, shown with a red ghost) and `snap` (which point: an
-## ItemMountPoint, an id...); missing keys are filled in (`host` = the host,
-## `hit`, `space`, `through`, `normal`, `parent` null), and `valid` is
-## `reason` empty. The rules (add_rule()) then run on a valid one; the
+## why not, shown with a red ghost: a translation key or plain text, or
+## `[key, args]`; it becomes the shown `reason` plus `reason_key` and
+## `reason_args`) and `snap` (which point: an ItemMountPoint, an id...);
+## missing keys are filled in (`host` = the host, `hit`, `space`,
+## `through`, `normal`, `parent` null), and `valid` is `reason` empty. The rules (add_rule()) then run on a valid one; the
 ## overlap test (fits()) and accepts_placement() don't (the host chose the
 ## point). {} when snapping is off (snapping_enabled()) or the hit has
 ## `snap_off = true` (a carrier with snapping off).
@@ -590,8 +606,11 @@ func snap_spot_for(item: ItemInstance, hit: Dictionary) -> Dictionary:
 		spot.normal = spot.get("normal", t.basis.y.normalized())
 		spot.parent = null
 		spot.snap = spot.get("snap")
-		spot.reason = str(spot.get("reason", ""))
-		spot.valid = spot.reason.is_empty() and spot.get("valid", true)
+		# A spot from mount_point_spot() comes with its reason already shown
+		# and keyed; any other answer's reason is a key, text or [key, args].
+		if not (spot.has("reason_key") and spot.get("reason") is String):
+			_kit_set_reason(spot, spot.get("reason", ""))
+		spot.valid = spot.reason_key.is_empty() and spot.get("valid", true)
 		if not spot.has("local_transform"):
 			var body := placement_host_body(spot.host)
 			if body != null and body.is_inside_tree():
@@ -604,12 +623,21 @@ func snap_spot_for(item: ItemInstance, hit: Dictionary) -> Dictionary:
 		return best
 	var ctx := {item = item, spot = best, space = best.space, hit = hit}
 	for rule in rules:
-		var reason: String = rule.call(ctx)
-		if not reason.is_empty():
-			best.reason = reason
+		if _kit_set_reason(best, rule.call(ctx)):
 			best.valid = false
 			break
 	return best
+
+
+# Puts a reason (a key or plain text, [key, args], or none) on a spot as
+# `reason` (shown, translated), `reason_key` and `reason_args`. True if it
+# is a refusal (the key isn't empty).
+static func _kit_set_reason(spot: Dictionary, value: Variant) -> bool:
+	var r := ItemKitText.reason(value)
+	spot.reason = r.reason
+	spot.reason_key = r.reason_key
+	spot.reason_args = r.reason_args
+	return not r.reason_key.is_empty()
 
 
 ## The default snapping for a host with ItemMountPoints (ItemMountHost uses
@@ -684,10 +712,18 @@ func mount_point_spot(item: ItemInstance, hit: Dictionary, points: Array, host: 
 		normal = t.basis.z
 	elif item.definition.attach == ItemDefinition.Attach.CEILING:
 		normal = -t.basis.y
-	var reason := best.refusal(item)
-	return {transform = t, local_transform = body.global_transform.affine_inverse() * world,
+	var spot := {transform = t, local_transform = body.global_transform.affine_inverse() * world,
 		normal = normal.normalized(), space = space, through = hit.get("through", Transform3D.IDENTITY),
-		parent = null, host = host, hit = hit, snap = best, valid = reason.is_empty(), reason = reason}
+		parent = null, host = host, hit = hit, snap = best}
+	# The point's refusal() is what's shown; its key comes from
+	# refusal_reason() when that gives the same text (a subclass may
+	# override refusal() alone: then the text is the key).
+	var shown := best.refusal(item)
+	var keyed: Variant = best.refusal_reason(item)
+	_kit_set_reason(spot, keyed if ItemKitText.text(keyed) == shown else shown)
+	spot.reason = shown
+	spot.valid = shown.is_empty()
+	return spot
 
 
 ## Where a hit is in its world: its `position` (in its space's coordinates,

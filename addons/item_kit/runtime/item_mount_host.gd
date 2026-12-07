@@ -75,9 +75,9 @@ func snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
 
 
 ## Placement host: a spot on the body away from the mount points is refused
-## unless free_placement.
+## unless free_placement (a translation key: "Put it on a mount point").
 func accepts_placement(_item: ItemInstance, _hit: Dictionary) -> String:
-	return "" if free_placement else "Put it on a mount point"
+	return "" if free_placement else "ITEM_KIT_REASON_USE_MOUNT_POINT"
 
 
 ## Placement host: mounts the item at the spot's point (or, with

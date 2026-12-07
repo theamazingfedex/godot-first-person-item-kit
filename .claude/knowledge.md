@@ -20,6 +20,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 | `geometry/` | `ItemGeometry` (shapes, corners, markers from a model), `placement_math.gd` (no class_name; preload it), `ItemCarryMath` |
 | `runtime/` | `ItemKit` (manager node), `ItemInstance`, `ItemSpace`, `ItemPassage`, `ItemRay`, `ItemMountPoint`, `ItemMountHost` |
 | `interaction/` | `ItemCarrier` (the player's hands node) |
+| `i18n/` | `item_kit.en.csv` (every shown text, by key; `.import` = `keep`), `ItemKitText` (static lookup) |
 | `bridges/impossible_portals/` | `ItemPortalsBridge`, `ItemPortalPassage` |
 | `demo/` | `demo.tscn` (main scene of this repo), three items |
 | `tests/` | `*_check.gd`, run by `tools/item_kit_check.sh` in an empty temp project |
@@ -118,12 +119,13 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `spot.get("snap")`.
   - **`ItemMountPoint`** (Marker3D): `accepted_tags` (empty = any), `rejected_tags`, `tag_match` EXACT/PREFIX (item
     tag `begins_with` the wanted one), `snap_radius` 0.5, `occupant` (host-maintained); `is_occupied()` (occupant
-    still MOUNTED), `refusal(item)` ("The X is already here" / "The X doesn't go here"), `matches_any`,
+    still MOUNTED), `refusal(item)` ("The X is already here" / "The X doesn't go here"; shown text of
+    `refusal_reason(item)`, `[ITEM_KIT_REASON_MOUNT_TAKEN|WRONG_ITEM, {item = def}]`), `matches_any`,
     `snap_transform()`.
   - **`ItemMountHost`** (Node3D on the body): `_enter_tree` finds the kit (`ItemKit.of`), `add_placement_host(self)`,
     connects kit signals (picked_up/removed/mounted/placed/dropped → `_sync`); `_exit_tree` unregisters.
     `placement_body()` = `body` export or parent; `mount_points()` = ItemMountPoints under the host node;
-    `snap_spot` → `kit.mount_point_spot`; `accepts_placement` refuses ("Put it on a mount point") unless
+    `snap_spot` → `kit.mount_point_spot`; `accepts_placement` refuses (key `ITEM_KIT_REASON_USE_MOUNT_POINT`) unless
     `free_placement`; `place_item` needs `spot.snap` = one of its points that takes the item (or free_placement),
     `kit.mount(item, spot.space, self)`, then builds under the point a visual + a StaticBody3D (item layer, mask 0,
     exception with the body, shapes tagged by `add_group_shapes`) and sets `occupant`. `mount_item(item, point,
@@ -233,6 +235,43 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   constants are defaulted parameters); `placement_math.gd` (`surface_ok`, `surface_name`, `placement_basis`,
   `grid_forward`, `snap_position` (footprint centred in whole squares), `snap_position_turned`, `wall_basis`).
 
+## Localization (#24)
+
+- **Every user-facing text is a key** in `i18n/item_kit.en.csv` (Godot's CSV translation format, `keys,en`,
+  `{placeholders}`): carrier prompts `ITEM_KIT_PROMPT_*`, reasons `ITEM_KIT_REASON_*`, surface names
+  `ITEM_KIT_SURFACE_*`, `ITEM_KIT_DESCRIBE_SEPARATOR` ("; " in `describe()`). Code calls
+  `ItemKitText.text(key, args)`; never write a shown sentence in code (`i18n_check` scans every `.gd`/`.tscn` outside
+  `tests/` for two-word or %-format literals outside `push_warning`/`push_error`/`print*`/`assert`; non-player texts
+  go in its `ALLOWED`; it also fails on a used key missing from the file or a file key nobody uses; a key built from a
+  prefix, `"ITEM_KIT_SURFACE_" + surface_key(def)`, counts its prefix literal as the use). Warnings/errors stay
+  English literals.
+- **Lookup** (`ItemKitText.text`): (1) `TranslationServer.translate(key)` (the project's main domain; any answer
+  other than the key wins, so projects override kit keys); (2) the kit's own TranslationDomain `item_kit`
+  (`get_or_add_domain`), which follows the server locale and falls back to the `en` fallback locale; (3) the parsed
+  English `Translation` directly (any fallback setting); (4) the key itself (plain text passes through). Then
+  `format(args)`; arg values that are `ItemDefinition`/`ItemInstance` become `item_name()` (= `text(display_name)`).
+  Pseudolocalization on the main domain is respected.
+- **Loading:** lazily on first `text()`: every `*.csv` in `LANGUAGE_DIR` parsed with `FileAccess.get_csv_line()` into
+  one `Translation` per locale column (`_`/`?` columns skipped) and added to the `item_kit` domain. **Why not the
+  editor's CSV import:** it needs the import step, writes `.translation` files (gitignored), and the raw CSV isn't
+  exported; a `.import` with `importer="keep"` keeps the CSV a raw file that ships in exports (an exported `.pck` run
+  was checked by hand) and works headless with no import. The English `Translation` is stored as domain meta
+  `item_kit_english`, so a recompiled `ItemKitText` (statics reset) doesn't add it twice.
+  `add_language_file(path)` / `remove_language_file(path)` for extra CSVs (tests use them).
+- **Reasons** may be a String (key or plain text) or `[key, {args}]` (rules, `accepts_placement`, `snap_spot`
+  answers' `reason`, `can_remove`). `ItemKitText.reason(v)` → `{reason (shown), reason_key, reason_args}`; non-String
+  non-Array = no reason (old "non-String = ok"). `ItemKit._kit_set_reason(spot, v)` writes all three; `valid` =
+  `reason_key` empty. Every spot from `spot_for` has `reason_key = ""`, `reason_args = {}`. `snap_spot_for` keeps an
+  answer's reason as is when it already has `reason_key` and a String `reason` (from `mount_point_spot`), else
+  normalizes it. `removal_refusal()` (unchanged signature) = `removal_reason(item).reason`; the kit and carrier still
+  call `removal_refusal()` so overrides of it keep working.
+- **Kept signatures (4.8 override rule):** `removal_refusal -> String`, `ItemMountPoint.refusal -> String` (now
+  `ItemKitText.text(refusal_reason(item))`; new `refusal_reason -> Variant`; `mount_point_spot` keys the spot from
+  `refusal_reason` only if its text equals `refusal()`, so a subclass overriding `refusal()` alone still shows its
+  text), `PlacementMath.surface_name -> String` (translated; new `surface_key`), `ItemMountHost.accepts_placement ->
+  String` (returns the key `ITEM_KIT_REASON_USE_MOUNT_POINT`). Overrides of `-> String` methods can't return
+  `[key, args]`: return a key or `ItemKitText.text(key, args)`.
+
 ## Settings (`item_kit/...`, all defaulted; read with `ItemKitSettings.value()`)
 
 `catalog/roots` `["res://items"]` · `visuals/builder_script` `""` · `physics/static_mask` 1 · `physics/item_layer` 4 ·
@@ -306,6 +345,11 @@ snap + click mounts and rides, gaze finds it, occupied / wrong-tag red ghosts wi
 misses still snaps, rule refuses a snap, setting + carrier toggle off, removal frees the point and it remounts,
 `mount_item`, tag matching, unregisters on exit, a refused snap near the line of sight loses to a valid
 ground spot),
+`i18n` (literal scan + key coverage with planted-literal controls; English byte-identical samples of every prompt
+and reason path; `tests/i18n/item_kit_test.fr.csv` via `add_language_file` + locale fr translates every key and
+sample; `tests/i18n/project_test.csv` in the main domain: host key, `[key, args]` from rule/can_remove/snap_spot,
+display name as key; project override of a kit key wins; fr before the file / locale de stay English; the CSV is
+`keep`, not imported),
 `removal` (removal mode via `root.push_input`, F sent as a real key since place_mode/remove_mode share it; a game
 listener node added before the player checks primary is consumed; fixed/attached/host-mounted, refusals,
 cancels, authority, `tag_item_nodes`, mounted-group member), `portal_bridge`, `demo`.

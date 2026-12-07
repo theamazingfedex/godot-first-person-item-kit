@@ -1,0 +1,28 @@
+keys,en
+ITEM_KIT_PROMPT_DROP_OR_THROW,"Click to drop, hold to throw the {item}   |   F: place it"
+ITEM_KIT_PROMPT_PLACE,Click to place the {item}   |   R: turn   |   G: grid
+ITEM_KIT_PROMPT_MOUNT,Click to mount the {item} here
+ITEM_KIT_PROMPT_PICK_UP,E: pick up the {item}
+ITEM_KIT_PROMPT_REMOVAL_HINT,"F, then hold click: take the {item} off"
+ITEM_KIT_PROMPT_REMOVAL_MODE,Removal mode: hold click on something to take it off   |   F: done
+ITEM_KIT_PROMPT_REMOVAL_PICK_UP,E: pick up the {item}   |   F: leave removal mode
+ITEM_KIT_PROMPT_REMOVAL_TAKE,Hold click to take the {item} off   |   F: done
+ITEM_KIT_REASON_SURFACE_FLOOR,It goes on the floor
+ITEM_KIT_REASON_SURFACE_FLOOR_OR_WALL,It goes on the floor or a wall
+ITEM_KIT_REASON_SURFACE_WALL,It goes on a wall
+ITEM_KIT_REASON_SURFACE_CEILING,It goes on the ceiling
+ITEM_KIT_REASON_ON_LOOSE,Place it on something that isn't loose
+ITEM_KIT_REASON_NO_HOST,Nothing here takes it
+ITEM_KIT_REASON_BLOCKED,Something is in the way
+ITEM_KIT_REASON_NOTHING_TO_TAKE_OFF,Nothing to take off
+ITEM_KIT_REASON_IN_A_HAND,It's in a hand
+ITEM_KIT_REASON_NOT_ON_ANYTHING,It isn't on anything
+ITEM_KIT_REASON_USE_MOUNT_POINT,Put it on a mount point
+ITEM_KIT_REASON_MOUNT_NOTHING,Nothing to put here
+ITEM_KIT_REASON_MOUNT_TAKEN,The {item} is already here
+ITEM_KIT_REASON_MOUNT_WRONG_ITEM,The {item} doesn't go here
+ITEM_KIT_SURFACE_FLOOR,the floor
+ITEM_KIT_SURFACE_FLOOR_OR_WALL,the floor or a wall
+ITEM_KIT_SURFACE_WALL,a wall
+ITEM_KIT_SURFACE_CEILING,the ceiling
+ITEM_KIT_DESCRIBE_SEPARATOR,"; "

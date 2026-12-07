@@ -1,0 +1,28 @@
+keys,fr
+ITEM_KIT_PROMPT_DROP_OR_THROW,"Clic : lâcher, maintenir : lancer {item}   |   F : le poser"
+ITEM_KIT_PROMPT_PLACE,Clic : poser {item}   |   R : tourner   |   G : grille
+ITEM_KIT_PROMPT_MOUNT,Clic : monter {item} ici
+ITEM_KIT_PROMPT_PICK_UP,E : ramasser {item}
+ITEM_KIT_PROMPT_REMOVAL_HINT,"F, puis maintenir le clic : retirer {item}"
+ITEM_KIT_PROMPT_REMOVAL_MODE,Mode retrait : maintenir le clic sur un objet pour le retirer   |   F : terminé
+ITEM_KIT_PROMPT_REMOVAL_PICK_UP,E : ramasser {item}   |   F : quitter le mode retrait
+ITEM_KIT_PROMPT_REMOVAL_TAKE,Maintenir le clic pour retirer {item}   |   F : terminé
+ITEM_KIT_REASON_SURFACE_FLOOR,Ça va au sol
+ITEM_KIT_REASON_SURFACE_FLOOR_OR_WALL,Ça va au sol ou au mur
+ITEM_KIT_REASON_SURFACE_WALL,Ça va au mur
+ITEM_KIT_REASON_SURFACE_CEILING,Ça va au plafond
+ITEM_KIT_REASON_ON_LOOSE,Posez-le sur quelque chose de fixe
+ITEM_KIT_REASON_NO_HOST,Rien ici ne le prend
+ITEM_KIT_REASON_BLOCKED,Quelque chose gêne
+ITEM_KIT_REASON_NOTHING_TO_TAKE_OFF,Rien à retirer
+ITEM_KIT_REASON_IN_A_HAND,C'est dans une main
+ITEM_KIT_REASON_NOT_ON_ANYTHING,Ce n'est posé sur rien
+ITEM_KIT_REASON_USE_MOUNT_POINT,Mettez-le sur un point de montage
+ITEM_KIT_REASON_MOUNT_NOTHING,Rien à mettre ici
+ITEM_KIT_REASON_MOUNT_TAKEN,{item} est déjà ici
+ITEM_KIT_REASON_MOUNT_WRONG_ITEM,{item} ne va pas ici
+ITEM_KIT_SURFACE_FLOOR,le sol
+ITEM_KIT_SURFACE_FLOOR_OR_WALL,le sol ou un mur
+ITEM_KIT_SURFACE_WALL,un mur
+ITEM_KIT_SURFACE_CEILING,le plafond
+ITEM_KIT_DESCRIBE_SEPARATOR," ; "
