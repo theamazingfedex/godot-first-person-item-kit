@@ -588,7 +588,8 @@ func fits(item: ItemInstance, space: ItemSpace, t: Transform3D) -> bool:
 	return true
 
 
-# The meta on a placement ghost: the [item, valid, space] it was built for.
+# The meta on a placement ghost: the [item, valid, space] it was built for
+# (+ [host, snap] when the host has ghost_visual()).
 const _KIT_GHOST_META := &"item_kit_ghost"
 
 
@@ -636,8 +637,52 @@ func ghost() -> Node3D:
 ## - else the space's visual_parent, at `t` (as show_ghost()).
 ## Its physics interpolation is reset on every call (and so whenever it's
 ## reparented), so it never streaks.
+## A host with ghost_visual() draws the ghost itself (see show_spot_ghost());
+## called here, its `spot` holds only transform, valid, space and host.
 func show_owned_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, valid: bool,
 		space: ItemSpace = null, host: Object = null) -> void:
+	_kit_show_ghost(ghost_owner, item, t, valid, space, host, {})
+
+
+## Shows `ghost_owner`'s placement preview (null: the ownerless one) of a
+## group at a spot from spot_for(), where show_owned_ghost() would put it
+## (host body > owner > visual_parent), with the spot's host. The way
+## ItemCarrier shows its ghost.
+## If the spot's host has the optional method
+## `ghost_visual(item: ItemInstance, spot: Dictionary) -> Node3D`, the ghost
+## is the node it returns (say, the item in its attached form), placed at the
+## spot: its own transform is kept, in the item's frame. Return a new node
+## that has no parent; the kit owns and frees it. The kit makes it inert
+## (ItemVisualsDefault.make_inert(): nothing in it collides, takes rays or
+## simulates, and its processing is off) and tints it with the ghost
+## materials (GHOST where valid, GHOST_BAD where not), like every ghost. Null
+## (or no method): the item's own model, as always. The hook is asked again
+## only when the item, `spot.valid`, the space, the host or `spot.snap`
+## (null if missing) change; otherwise the node is kept and moved.
+## With no hook on the host this is exactly show_owned_ghost() (which it
+## calls, so a subclass overriding that still sees every ghost).
+func show_spot_ghost(ghost_owner: Node3D, item: ItemInstance, spot: Dictionary) -> void:
+	var host: Object = spot.get("host")
+	var space: ItemSpace = spot.get("space")
+	if not _kit_has_ghost_visual(host):
+		show_owned_ghost(ghost_owner, item, spot.transform, spot.valid, space, host)
+		return
+	_kit_show_ghost(ghost_owner, item, spot.transform, spot.valid, space, host, spot)
+
+
+func _kit_has_ghost_visual(host: Object) -> bool:
+	return host != null and is_instance_valid(host) and host.has_method(&"ghost_visual")
+
+
+# The cache key part for a value that may be an object (freed later): its id.
+static func _kit_key_part(v: Variant) -> Variant:
+	if v is Object:
+		return (v as Object).get_instance_id() if is_instance_valid(v) else 0
+	return v
+
+
+func _kit_show_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, valid: bool,
+		space: ItemSpace, host: Object, spot: Dictionary) -> void:
 	space = space if space != null else root_space
 	if not is_instance_valid(ghost_owner):
 		ghost_owner = null
@@ -654,10 +699,20 @@ func show_owned_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, v
 	_kit_prune_ghosts()
 	var id := ghost_owner.get_instance_id() if ghost_owner != null else 0
 	var ghost_node: Node3D = (_kit_ghosts[id] as Array)[1] if _kit_ghosts.has(id) else null
+	var hooked := _kit_has_ghost_visual(host)
 	var key := [item, valid, space]
+	if hooked:
+		key.append_array([_kit_key_part(host), _kit_key_part(spot.get("snap"))])
 	if ghost_node == null or ghost_node.get_meta(_KIT_GHOST_META) != key:
 		_kit_free_ghost(id)
-		ghost_node = build_group_visual(item, ItemVisualsDefault.GHOST if valid else ItemVisualsDefault.GHOST_BAD)
+		var look: StringName = ItemVisualsDefault.GHOST if valid else ItemVisualsDefault.GHOST_BAD
+		ghost_node = null
+		if hooked:
+			if spot.is_empty():
+				spot = {transform = t, valid = valid, space = space, host = host}
+			ghost_node = _kit_host_ghost(host, item, spot, look)
+		if ghost_node == null:
+			ghost_node = build_group_visual(item, look)
 		ghost_node.name = "PlacementGhost"
 		ghost_node.set_meta(_KIT_GHOST_META, key)
 		parent.add_child(ghost_node)
@@ -668,6 +723,28 @@ func show_owned_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, v
 	_kit_ghosts[id] = [ghost_owner, ghost_node]
 	ghost_node.transform = local
 	ghost_node.reset_physics_interpolation()
+
+
+# The ghost a host draws (ghost_visual()), inert and tinted, under a plain
+# container; null when it gives none (or one it can't hand over).
+func _kit_host_ghost(host: Object, item: ItemInstance, spot: Dictionary, look: StringName) -> Node3D:
+	var v: Variant = host.call(&"ghost_visual", item, spot)
+	if v == null or not is_instance_valid(v) or not (v is Node):
+		return null
+	var node: Node = v
+	if node.get_parent() != null:
+		push_warning("ItemKit: ghost_visual() gave a node that already has a parent; showing the item's own model instead.")
+		return null
+	if not (node is Node3D):
+		push_warning("ItemKit: ghost_visual() gave a node that isn't a Node3D; showing the item's own model instead.")
+		node.free()
+		return null
+	var container := Node3D.new()
+	container.add_child(node)
+	ItemVisualsDefault.make_inert(container)
+	ItemVisualsDefault.apply_look(container, look)
+	container.process_mode = Node.PROCESS_MODE_DISABLED
+	return container
 
 
 ## Hides `ghost_owner`'s placement preview (null: the ownerless one), leaving

@@ -122,6 +122,17 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     non-null → owned variants with `spot.host`; null → `show_ghost()`/`hide_ghost()` (no host parenting). The carrier
     hides its own ghost on `_exit_tree` too (one on a host body would outlive it). A subclass overriding
     `show_ghost()`/`hide_ghost()` doesn't see owned ghosts unless it overrides the owned variants too.
+  - Host ghosts (#23): optional host method `ghost_visual(item, spot) -> Node3D`. `show_spot_ghost(ghost_owner,
+    item, spot)` (new method, not a param: rule above) is what the carrier calls when `ghost_owner()` is non-null;
+    with no hook on `spot.host` it just calls `show_owned_ghost(...)` (so overrides of that still see it), else
+    `_kit_show_ghost(..., spot)`. `show_owned_ghost()` also asks a hooked host, with a minimal spot `{transform,
+    valid, space, host}`. Both share `_kit_show_ghost` (same parent rules). Key: `[item, valid, space]` with no hook
+    (unchanged), `+ [host id, snap]` with one (`_kit_key_part`: Objects → instance id; `spot.snap` from #22, missing =
+    null); the hook is called only on a rebuild. `_kit_host_ghost`: the node must be a parentless `Node3D` (has a
+    parent → warning, default; non-Node3D → warning, freed, default; null → default); wrapped in a plain container
+    (so a body at its top gets stripped), `ItemVisualsDefault.make_inert()` (`_strip` + joints freed, CSG
+    `use_collision` off, GridMap/SoftBody layers 0, ray/shape casts off), `apply_look()` (the GHOST/GHOST_BAD tint
+    `build()` uses), container `process_mode` DISABLED. Default ghosts are built exactly as before.
   - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
     the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
   - Group building blocks (public, used by hosts that subclass): static `members(root)` →
@@ -254,6 +265,9 @@ RigidBody3D via carrier input: no host unchanged and left behind, rule then host
 R/wheel/G, rides the body, host recorded/cleared), `ghost` (no owner/host unchanged, owner follows, host-locked on
 a moving rolled body, host not drawn falls through, two carriers two ghosts, hide one keeps the other,
 hide_ghost() hides owned ones, ghost() most recent, null ghost_owner() falls back, old-signature overrides compile),
+`ghost_visual` (host ghosts: no hook goes through `show_owned_ghost`, custom node tinted/inert (a ray on its layer
+misses it; the same node outside the kit is hit), cache per item/valid/host/snap, host > owner > world, null/parented
+answers fall back, carrier uses it),
 `removal` (removal mode via `root.push_input`, F sent as a real key since place_mode/remove_mode share it; a game
 listener node added before the player checks primary is consumed; fixed/attached/host-mounted, refusals,
 cancels, authority, `tag_item_nodes`, mounted-group member), `portal_bridge`, `demo`.
