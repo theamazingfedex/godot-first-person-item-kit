@@ -159,6 +159,11 @@ func remove_passage(passage: ItemPassage) -> void:
 ##   it, the kit just takes it (free your nodes on item_picked_up).
 ## For the gaze to find a mounted item, tag the collision nodes built for it
 ## with tag_item_nodes(); a hit on them also hands placement to its host.
+## Snapping (optional): a host with fixed attachment points answers
+## - `snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary`: a whole
+##   spot to snap the item to (see snap_spot_for()), or {} for none. Asked
+##   before the surface spot is worked out; mount_point_spot() does it for
+##   ItemMountPoints. ItemMountHost is a ready-made host that does all this.
 func add_placement_host(host: Object) -> void:
 	if host != null and host not in _placement_hosts:
 		_placement_hosts.append(host)
@@ -475,8 +480,18 @@ func detach(item: ItemInstance) -> void:
 ## the surface test and the item's orientation, comes from
 ## surface_frame(hit): the space's +Y unless the hit, a frame provider or a
 ## placement host gives a body's frame (a tilted vehicle).
+## Snapping comes first: if a placement host snaps the item to one of its
+## points (snap_spot_for()) and the snap is valid, that spot is returned
+## instead (with `snap` set; turn and grid don't apply to it). A refused
+## snap (a taken point, an item it doesn't take) is returned only when the
+## surface spot is refused too (aiming at the host's body or the point's
+## occupant), so it explains why; a valid surface spot near a mount (the
+## floor past a vehicle) wins over it.
 func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Vector3, turn := 0.0,
 		grid := 0.0, grid_origin := Vector3.ZERO) -> Dictionary:
+	var snapped := snap_spot_for(item, hit)
+	if not snapped.is_empty() and snapped.valid:
+		return snapped
 	var def := item.definition
 	var space: ItemSpace = hit.get("space", root_space)
 	var through: Transform3D = hit.get("through", Transform3D.IDENTITY)
@@ -524,7 +539,162 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 			var why: Variant = spot.host.call(&"accepts_placement", item, hit)
 			spot.reason = why if why is String else ""
 	spot.valid = spot.reason.is_empty()
+	if not spot.valid and not snapped.is_empty():
+		return snapped
 	return spot
+
+
+## Whether placement snaps to placement hosts' points (snap_spot_for()): the
+## item_kit/placement/snap_enabled setting (on by default). Override to
+## switch it at run time.
+func snapping_enabled() -> bool:
+	return bool(ItemKitSettings.value("placement/snap_enabled"))
+
+
+## The spot a placement host snaps `item` to near `hit` (any ray hit, or a
+## probe {position, space, through} where a ray ended on nothing), or {} for
+## none. Every registered host with `snap_spot(item, hit) -> Dictionary` is
+## asked; a valid answer beats a refused one, then the one nearest the hit
+## wins. An answer is a whole spot: `transform` (in the hit's space),
+## `local_transform` (in the host body's frame), `reason` ("" = fine; else
+## why not, shown with a red ghost) and `snap` (which point: an
+## ItemMountPoint, an id...); missing keys are filled in (`host` = the host,
+## `hit`, `space`, `through`, `normal`, `parent` null), and `valid` is
+## `reason` empty. The rules (add_rule()) then run on a valid one; the
+## overlap test (fits()) and accepts_placement() don't (the host chose the
+## point). {} when snapping is off (snapping_enabled()) or the hit has
+## `snap_off = true` (a carrier with snapping off).
+## `hit.ray_from` (optional, in the hit's space coordinates) is where the
+## ray started, so a host can snap to a point near the line of sight rather
+## than only near where it hit (an empty mount point has nothing to hit).
+func snap_spot_for(item: ItemInstance, hit: Dictionary) -> Dictionary:
+	if item == null or hit.is_empty() or not hit.has("position") or _placement_hosts.is_empty() \
+			or hit.get("snap_off", false) or not snapping_enabled():
+		return {}
+	var at := hit_world_position(hit)
+	var best := {}
+	var best_distance := INF
+	for host in _placement_hosts.duplicate():
+		if not is_instance_valid(host) or not host.has_method(&"snap_spot"):
+			continue
+		var answer: Variant = host.call(&"snap_spot", item, hit)
+		if not answer is Dictionary or (answer as Dictionary).is_empty() or not answer.has("transform"):
+			continue
+		var spot: Dictionary = (answer as Dictionary).duplicate()
+		var space: ItemSpace = spot.get("space", hit.get("space", root_space))
+		var t: Transform3D = spot.transform
+		spot.space = space
+		spot.host = spot.get("host", host)
+		spot.hit = spot.get("hit", hit)
+		spot.through = spot.get("through", hit.get("through", Transform3D.IDENTITY))
+		spot.normal = spot.get("normal", t.basis.y.normalized())
+		spot.parent = null
+		spot.snap = spot.get("snap")
+		spot.reason = str(spot.get("reason", ""))
+		spot.valid = spot.reason.is_empty() and spot.get("valid", true)
+		if not spot.has("local_transform"):
+			var body := placement_host_body(spot.host)
+			if body != null and body.is_inside_tree():
+				spot.local_transform = body.global_transform.affine_inverse() * space.space_to_world() * t
+		var d := (space.space_to_world() * t.origin).distance_to(at)
+		if best.is_empty() or (spot.valid and not best.valid) or (spot.valid == best.valid and d < best_distance):
+			best = spot
+			best_distance = d
+	if best.is_empty() or not best.valid:
+		return best
+	var ctx := {item = item, spot = best, space = best.space, hit = hit}
+	for rule in rules:
+		var reason: String = rule.call(ctx)
+		if not reason.is_empty():
+			best.reason = reason
+			best.valid = false
+			break
+	return best
+
+
+## The default snapping for a host with ItemMountPoints (ItemMountHost uses
+## it; a host of your own can call it from its snap_spot()): the spot on
+## the point among `points` nearest the hit within the point's snap_radius
+## (nearest the line of sight from `hit.ray_from` to the hit, when the hit
+## has it; on the host's own body a little past the hit too), preferring a
+## point that takes the item. A point behind a surface that isn't the
+## host's (a wall between) isn't snapped to. The item's origin goes
+## on the point with the point's axes (+Y out of a floor mount, +Z out of a
+## wall mount). `snap` is the point; `reason` its refusal (ItemMountPoint.
+## refusal(): taken, or a tag that doesn't match). {} if no point is near,
+## or the host's body isn't in the hit's world.
+func mount_point_spot(item: ItemInstance, hit: Dictionary, points: Array, host: Object) -> Dictionary:
+	var body := placement_host_body(host)
+	if item == null or body == null or not body.is_inside_tree() or hit.is_empty() or not hit.has("position"):
+		return {}
+	var space: ItemSpace = hit.get("space", root_space)
+	if not is_instance_valid(space.body_parent) or not space.body_parent.is_inside_tree() \
+			or space.body_parent.get_world_3d() != body.get_world_3d():
+		return {}
+	var to_world := space.space_to_world()
+	var at := to_world * (hit.position as Vector3)
+	var from: Vector3 = to_world * (hit.ray_from as Vector3) if hit.has("ray_from") else at
+	var dir := (at - from).normalized()
+	# Looking at what's on a point is looking at the point.
+	var under := item_from_hit(hit)
+	var under_root: ItemInstance = root_of(under) if under != null else null
+	# Whether the hit is on the host (its body, or an item it holds). Off
+	# the host, a point behind the surface hit (through a wall or floor)
+	# can't be snapped to.
+	var on_host := under_root != null and under_root.host == host
+	var collider: Object = hit.get("collider")
+	if collider == null and hit.has("collider_id"):
+		collider = instance_from_id(hit.collider_id)
+	var n := collider as Node
+	while n != null and not on_host:
+		on_host = n == body
+		n = n.get_parent()
+	var facing := Vector3.ZERO
+	if not on_host and hit.has("normal"):
+		facing = (to_world.basis * (hit.normal as Vector3)).normalized()
+	var best: ItemMountPoint = null
+	var best_ok := false
+	var best_distance := INF
+	for p in points:
+		var point := p as ItemMountPoint
+		if point == null or not point.is_inside_tree():
+			continue
+		var where := point.global_position
+		if (where - at).dot(facing) < -0.02:
+			continue
+		# On the host, the line of sight counts a little past the hit (a
+		# point just under the host's surface).
+		var end: Vector3 = at + dir * point.snap_radius if on_host else at
+		var d := Geometry3D.get_closest_point_to_segment(where, from, end).distance_to(where)
+		if under_root != null and point.occupant == under_root:
+			d = 0.0
+		if d > point.snap_radius:
+			continue
+		var ok := point.refusal(item).is_empty()
+		if best == null or (ok and not best_ok) or (ok == best_ok and d < best_distance):
+			best = point
+			best_ok = ok
+			best_distance = d
+	if best == null:
+		return {}
+	var world := best.snap_transform()
+	var t := to_world.affine_inverse() * world
+	var normal := t.basis.y
+	if item.definition.attach == ItemDefinition.Attach.WALL:
+		normal = t.basis.z
+	elif item.definition.attach == ItemDefinition.Attach.CEILING:
+		normal = -t.basis.y
+	var reason := best.refusal(item)
+	return {transform = t, local_transform = body.global_transform.affine_inverse() * world,
+		normal = normal.normalized(), space = space, through = hit.get("through", Transform3D.IDENTITY),
+		parent = null, host = host, hit = hit, snap = best, valid = reason.is_empty(), reason = reason}
+
+
+## Where a hit is in its world: its `position` (in its space's coordinates,
+## `hit.space`, default the root space) mapped by space_to_world().
+func hit_world_position(hit: Dictionary) -> Vector3:
+	var space: ItemSpace = hit.get("space", root_space)
+	return space.space_to_world() * (hit.get("position", Vector3.ZERO) as Vector3)
 
 
 ## The frame placement on `hit` is worked out in, as a rotation in the hit's

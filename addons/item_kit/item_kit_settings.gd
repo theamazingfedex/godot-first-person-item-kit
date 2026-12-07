@@ -30,6 +30,9 @@ static var DEFAULTS := {
 	"bridges/impossible_portals": true,
 	# How long primary is held on an item, in removal mode, to take it off (s).
 	"interaction/removal_hold_time": 0.75,
+	# Placement snaps items to placement hosts' points (ItemMountPoint) when
+	# the ghost comes near one. Each ItemCarrier can also turn it off.
+	"placement/snap_enabled": true,
 	# Action names of the verbs.
 	"input/interact": "item_kit_interact",
 	"input/primary": "item_kit_primary",

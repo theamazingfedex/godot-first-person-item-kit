@@ -72,7 +72,7 @@ Player (CharacterBody3D)
 |---|---|---|
 | `item_kit/input/interact` | E | Pick up the **loose** item you look at (a loose group comes whole); drop what you carry |
 | `item_kit/input/primary` | Left mouse | Click: drop where it's shown (a flick of the view tosses it). Hold, then let go: throw, charged. In placement mode: place |
-| `item_kit/input/place_mode` | F | Placement mode on/off while carrying |
+| `item_kit/input/place_mode` | F | Placement mode on/off while carrying. Near a vehicle's mount point (`ItemMountHost`) the ghost snaps onto it |
 | `item_kit/input/place_rotate` | R | Quarter turn |
 | `item_kit/input/place_further` / `place_closer` | Wheel | Move the spot |
 | `item_kit/input/place_grid` | G | Cycle the snap grid (off, 0.25, 0.5, 1 m) |
@@ -116,6 +116,7 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `item_kit/bridges/impossible_portals` | `true` | Hook up to Impossible Portals when it's present |
 | `item_kit/input/*` | `item_kit_*` | Action names (above) |
 | `item_kit/interaction/removal_hold_time` | `0.75` | Seconds left mouse is held, in removal mode, to take an item off |
+| `item_kit/placement/snap_enabled` | `true` | Placement snaps to placement hosts' mount points (each `ItemCarrier` can also turn it off: `snap_enabled`) |
 
 ## API
 
@@ -125,9 +126,11 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `show_spot_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `snap_spot_for`, `mount_point_spot`, `snapping_enabled`, `hit_world_position`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `show_spot_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemMountPoint` (Marker3D) | A fixed spot a placement host takes items at: `accepted_tags`, `rejected_tags`, `tag_match` (EXACT/PREFIX), `snap_radius`, `occupant`; `refusal(item)`, `is_occupied()`, `snap_transform()` |
+| `ItemMountHost` (Node3D) | A ready-made placement host for a body's `ItemMountPoint`s: registers itself, snaps, mounts, takes items back off. `body`, `free_placement`, `mount_points()`, `mounted_items()`, `mount_item(item, point)`; override `can_remove()` to refuse removal |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
-| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
+| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); `snap_enabled` (mount-point snapping on this carrier); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
@@ -208,6 +211,49 @@ roof rack whose shapes are merged into the vehicle body). Rules (`add_rule`) run
 `accepts_placement()`. Unless the hit or a frame provider gives a frame, the host body's basis is the frame, so the
 surface test and the grid follow a tilted vehicle. A spot on a fixed item still attaches to that item (no host). With
 no host registered nothing changes.
+
+**Mount points and snapping.** A host with fixed attachment points (a vehicle's wheel hubs, a roof mount) can make
+the ghost **snap** onto them. The kit ships a ready-made one: put an `ItemMountHost` on the body (a child of the
+vehicle's `RigidBody3D`, at its origin) and `ItemMountPoint`s under it. Nothing else is needed: it registers itself
+with the kit when it enters the tree (and unregisters when it leaves).
+
+```
+Truck (RigidBody3D)
+└── ItemMountHost
+    ├── FrontLeftHub (ItemMountPoint)   accepted_tags = [&"wheel"], tag_match = PREFIX
+    ├── FrontRightHub (ItemMountPoint)  accepted_tags = [&"wheel"], tag_match = PREFIX
+    └── RoofMount (ItemMountPoint)      rejected_tags = [&"wheel"]
+```
+
+In placement mode, an item brought near a point (within its `snap_radius` of the line of sight, so an empty point with
+nothing to hit still snaps, or of the hit; never through a surface that isn't the host's, such as a wall between)
+snaps onto it: the item's origin on the point, with the point's axes (+Y
+out of a floor mount, +Z out of a wall mount). A click mounts it there through the host (`kit.mount()`, `item.host`
+= the host), drawn under the point with a body of its own the gaze finds, so it rides the vehicle; removal mode takes
+it back off and frees the point. A point that's taken, or whose tags don't fit the item (`ItemDefinition.tags`: none of
+`rejected_tags`, one of `accepted_tags` unless that's empty; `EXACT` or `PREFIX` matching), gives a red ghost with the
+reason. A spot on the body away from the points is refused ("Put it on a mount point") unless the host's
+`free_placement` is on. `mount_item(item, point)` mounts from code (a vehicle that starts with its wheels on).
+`ItemMountHost` shows the default ghost (the item's own model, locked on the point as the vehicle moves); a subclass may
+add `ghost_visual(item, spot)` for a ghost per point (`spot.snap`), rebuilt whenever the snap target changes.
+
+A host of your own snaps with one more optional method; `kit.mount_point_spot()` is the default logic, to reuse:
+
+```gdscript
+# Optional: a whole spot to snap the item to, or {} for none. Asked before the surface spot is worked out.
+func snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
+	return kit.mount_point_spot(item, hit, my_points, self)
+	# or your own: {transform (in hit.space), local_transform (in your body's frame), reason, snap = your point id}
+```
+
+`spot_for()` asks every host with `snap_spot()` first (`snap_spot_for(item, hit)`: a valid answer beats a refused one,
+then the nearest); a valid answer is returned as the spot, with `spot.snap` set (missing keys filled in), and
+`place_held()` hands it to the host's `place_item()` as usual. A refused answer (a taken point, a wrong item) shows only
+when the surface spot is refused too (aiming at the host's body or the point's occupant); aiming at the floor past a
+vehicle, a valid surface spot wins over a nearby point that refuses the item. Project rules still run on a snapped spot; the overlap test and
+`accepts_placement()` don't (the host chose the point). Turn and grid don't apply. The carrier stays the only one that
+shows its ghost. Snapping is off with `item_kit/placement/snap_enabled` false, `carrier.snap_enabled = false`, or a
+hit with `snap_off = true`; with no host answering, placement is unchanged.
 
 **Removal from hosts.** For a mounted item a host owns (`item.host`), removal mode asks the host, through two optional
 methods next to the placement ones:
@@ -326,6 +372,7 @@ error or warning mentioning portals or travelers.
 | `carry_math_check` | Hold point, clear of body, swing and throw, tap vs hold |
 | `runtime_check` | Spawn, pick up, drop, throw, place; spots and rules; a second `World3D` space; rays through a passage |
 | `placement_host_check` | Placement hosts on a moving, tilted `RigidBody3D` through the carrier's controls: no host unchanged (and left behind), rules then host refusals, a refused hand-over kept in the hand, turn/wheel/grid, the item riding the body; a host body inside a moved, turned space (`ItemSpace.cast()` hits); `mount`/`spawn_mounted` host |
+| `mount_snap_check` | Mount points on a moving, rolled `RigidBody3D` through the carrier's controls: no host no snap; `ItemMountHost` registers itself; the ghost snaps to a hub and a click mounts through the host (rides the truck, found by the gaze); an occupied hub and a wrong item give red ghosts with the reason; an empty roof mount the ray doesn't hit still snaps; a rule refuses a snap; the setting and the carrier toggle turn snapping off; removal mode takes the item back and frees the point; `mount_item()`, tag matching; unregistered when it leaves the tree |
 | `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events (E leaves a fixed item where it is); with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
 | `removal_check` | Removal mode through the viewport's input: off, E takes loose items only and the game sees left mouse; on, the game doesn't; hold progress, early release and looking away cancel; fixed (with what's on it), attached and host-mounted items come off; a host's refusal is the prompt; `remove_item()` false keeps it; right mouse and a full hand leave the mode; another peer's carrier ignores F; `tag_item_nodes()`, spots on mounted items, a mounted group's member |
 | `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |
