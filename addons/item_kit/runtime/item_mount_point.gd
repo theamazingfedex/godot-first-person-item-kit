@@ -40,18 +40,25 @@ func is_occupied() -> bool:
 
 
 ## Why it won't take `item`, or "" if it will: taken by another item, or
-## the item's tags don't fit (see accepted_tags, rejected_tags). Override
-## for other rules.
+## the item's tags don't fit (see accepted_tags, rejected_tags). The text
+## shown (refusal_reason() through ItemKitText). Override this or
+## refusal_reason() for other rules (override refusal_reason() to keep
+## spots' `reason_key`).
 func refusal(item: ItemInstance) -> String:
+	return ItemKitText.text(refusal_reason(item))
+
+
+## refusal() untranslated: "" if it takes `item`, else a translation key or
+## `[key, {item = ...}]` (see ItemKitText.reason()).
+func refusal_reason(item: ItemInstance) -> Variant:
 	if item == null or item.definition == null:
-		return "Nothing to put here"
-	var what := item.definition.display_name
+		return "ITEM_KIT_REASON_MOUNT_NOTHING"
 	if is_occupied() and occupant != item:
-		return "The %s is already here" % occupant.definition.display_name
+		return ["ITEM_KIT_REASON_MOUNT_TAKEN", {item = occupant.definition}]
 	if matches_any(item, rejected_tags):
-		return "The %s doesn't go here" % what
+		return ["ITEM_KIT_REASON_MOUNT_WRONG_ITEM", {item = item.definition}]
 	if not accepted_tags.is_empty() and not matches_any(item, accepted_tags):
-		return "The %s doesn't go here" % what
+		return ["ITEM_KIT_REASON_MOUNT_WRONG_ITEM", {item = item.definition}]
 	return ""
 
 

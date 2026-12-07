@@ -39,7 +39,8 @@ extends Node
 
 const PlacementMath = preload("res://addons/item_kit/geometry/placement_math.gd")
 
-## Says what the carrier can do now ("Click to drop the crate"), for a HUD.
+## Says what the carrier can do now ("Click to drop the crate"), for a HUD
+## (translated: see ItemKitText).
 signal prompt_changed(text: String)
 ## Removal mode went on or off.
 signal removal_mode_changed(on: bool)
@@ -492,27 +493,28 @@ func _update_prompt() -> void:
 		if not _spot.is_empty() and not _spot.valid:
 			prompt = _spot.reason
 		elif _spot.get("snap") != null:
-			prompt = "Click to mount the %s here" % held.definition.display_name
+			prompt = ItemKitText.text("ITEM_KIT_PROMPT_MOUNT", {item = held})
 		else:
-			prompt = "Click to place the %s   |   R: turn   |   G: grid" % held.definition.display_name
+			prompt = ItemKitText.text("ITEM_KIT_PROMPT_PLACE", {item = held})
 	else:
-		prompt = "Click to drop, hold to throw the %s   |   F: place it" % held.definition.display_name
+		prompt = ItemKitText.text("ITEM_KIT_PROMPT_DROP_OR_THROW", {item = held})
 
 
 # What an empty hand can do with the item looked at (null: nothing).
+# Texts are translation keys (ItemKitText; `{item}` = the item's name).
 func _empty_hand_prompt(item: ItemInstance) -> String:
 	var loose := item != null and ItemKit.root_of(item).state == ItemInstance.State.LOOSE
-	var what := item.definition.display_name if item != null else ""
+	var what := {item = item}
 	if not removing:
 		if item == null:
 			return ""
-		return "E: pick up the %s" % what if loose else "F, then hold click: take the %s off" % what
+		return ItemKitText.text("ITEM_KIT_PROMPT_PICK_UP" if loose else "ITEM_KIT_PROMPT_REMOVAL_HINT", what)
 	if item == null:
-		return "Removal mode: hold click on something to take it off   |   F: done"
+		return ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_MODE")
 	if loose:
-		return "E: pick up the %s   |   F: leave removal mode" % what
+		return ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_PICK_UP", what)
 	var why := kit.removal_refusal(item)
-	return why if not why.is_empty() else "Hold click to take the %s off   |   F: done" % what
+	return why if not why.is_empty() else ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_TAKE", what)
 
 
 func _track_swing(delta: float) -> void:

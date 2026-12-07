@@ -26,6 +26,7 @@ run on it.
 - [Quick start](#quick-start)
 - [Settings](#settings)
 - [API](#api)
+- [Localization](#localization)
 - [Impossible Portals](#impossible-portals)
 - [License](#license)
 - [Tests](#tests)
@@ -35,6 +36,7 @@ run on it.
 | Path | What |
 |---|---|
 | `addons/item_kit/` | The addon: copy this folder into your project |
+| `addons/item_kit/i18n/` | The language file (`item_kit.en.csv`) holding every text the kit shows, and `ItemKitText` (see [Localization](#localization)) |
 | `addons/item_kit/demo/` | A demo scene: a floor, a wall, three items and a first-person player (`demo.tscn`) |
 | `addons/item_kit/tests/` | Headless checks (see [Tests](#tests)) |
 | `tools/item_kit_check.sh` | Runs the checks in an empty temporary project |
@@ -126,14 +128,15 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `snap_spot_for`, `mount_point_spot`, `snapping_enabled`, `hit_world_position`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `show_spot_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
-| `ItemMountPoint` (Marker3D) | A fixed spot a placement host takes items at: `accepted_tags`, `rejected_tags`, `tag_match` (EXACT/PREFIX), `snap_radius`, `occupant`; `refusal(item)`, `is_occupied()`, `snap_transform()` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `snap_spot_for`, `mount_point_spot`, `snapping_enabled`, `hit_world_position`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `show_spot_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `removal_reason`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemMountPoint` (Marker3D) | A fixed spot a placement host takes items at: `accepted_tags`, `rejected_tags`, `tag_match` (EXACT/PREFIX), `snap_radius`, `occupant`; `refusal(item)` (shown text), `refusal_reason(item)` (its key), `is_occupied()`, `snap_transform()` |
 | `ItemMountHost` (Node3D) | A ready-made placement host for a body's `ItemMountPoint`s: registers itself, snaps, mounts, takes items back off. `body`, `free_placement`, `mount_points()`, `mounted_items()`, `mount_item(item, point)`; override `can_remove()` to refuse removal |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); `snap_enabled` (mount-point snapping on this carrier); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
+| `ItemKitText` (static) | Every shown text by key through Godot's translations (see [Localization](#localization)): `text(key, args)`, `reason(value)`, `item_name(item)`, `add_language_file(path)`, `remove_language_file(path)`, `read_language_file(path)`, `domain()` |
 | `ItemCarryMath`, `PlacementMath` (static) | The pure maths: hold point, keeping drops clear of the body, swing and throw velocity, tap vs hold; surfaces, orientation, grid snapping |
 
 **Mounted items.** `kit.mount(item, space, host = null)` fixes an item to a moving part of something your game owns (a vehicle's
@@ -152,7 +155,8 @@ the world where the moving thing would leave it behind. A mounted item with no `
 
 **Placement rules.** `kit.add_rule(func(ctx) -> String: ...)`: return why `ctx.spot` is refused, or `""`. `ctx` has
 `item`, `spot` (`transform`, `normal`, `space`), `space` and `hit`. Built in: the item's surface kind, not on a loose
-item, no overlap.
+item, no overlap. The reason may be a translation key or plain text, or (from a rule returning `Variant`)
+`[key, {placeholder = value}]`; see [Localization](#localization).
 
 **Several physics spaces.** For a room simulated in its own `World3D` (a SubViewport with `own_world_3d`): make an
 `ItemSpace(id, body_parent_in_that_world, visual_parent_in_the_drawn_scene)`, spawn into it, and write an
@@ -190,7 +194,8 @@ kit.add_placement_host(host) # remove_placement_host(host) to stop
 func placement_body() -> Node3D:
 	return vehicle_body
 
-# Optional: "" accepts, anything else refuses (shown as the prompt, with a red ghost).
+# Optional: "" accepts, anything else refuses (shown as the prompt, with a red ghost). A translation key or plain
+# text; a method returning Variant may also give [key, {placeholder = value}] (see Localization).
 func accepts_placement(item: ItemInstance, hit: Dictionary) -> String:
 	return "" if item.definition.mass < 50.0 else "Too heavy for the rack"
 
@@ -259,7 +264,7 @@ hit with `snap_off = true`; with no host answering, placement is unchanged.
 methods next to the placement ones:
 
 ```gdscript
-# Optional: "" lets it come off, anything else refuses (shown as the prompt).
+# Optional: "" lets it come off, anything else refuses (shown as the prompt). A key, plain text or [key, args].
 func can_remove(item: ItemInstance) -> String:
 	return "Take the light off the roof rack first" if has_light_on_rack() else ""
 
@@ -316,6 +321,56 @@ before. `show_owned_ghost(..., host)` uses the hook too, with a spot holding onl
 carriers return null from `ghost_owner()`, which routes them back through `show_ghost()`). An override of
 `show_owned_ghost()` sees every carrier ghost except those a host draws with `ghost_visual()` (override
 `show_spot_ghost()` for those). The old signatures are unchanged, so such overrides still compile.
+
+## Localization
+
+Every text the kit shows (the carrier's prompts, the reasons a spot or a removal is refused, surface names, item
+names) is looked up by key, with `{placeholders}`, through Godot's translation system. The kit's English is in one
+language file, `addons/item_kit/i18n/item_kit.en.csv`, in Godot's CSV translation format:
+
+```csv
+keys,en
+ITEM_KIT_PROMPT_PLACE,Click to place the {item}   |   R: turn   |   G: grid
+ITEM_KIT_REASON_BLOCKED,Something is in the way
+ITEM_KIT_REASON_MOUNT_TAKEN,The {item} is already here
+```
+
+Nothing to set up: the kit reads that file itself the first time it shows a text and registers it in its own
+translation domain (`ItemKitText.DOMAIN`, `item_kit`), so it needs no `project.godot` change and no editor import (the
+file's `.import` says `importer="keep"`, so exports ship it as is). English output is what it was before.
+
+**Translating.** Add your language the usual Godot way: copy the keys from `item_kit.en.csv` into your own translation
+(a CSV with a `fr` column, a `.po` file...) and add it under Project Settings > Localization > Translations. Your
+project's translations are always asked first, so they also **override** any kit text, in any language, English
+included (translate `ITEM_KIT_REASON_BLOCKED` to your own wording). Keys you don't translate fall back to the kit's
+English. Alternatively, `ItemKitText.add_language_file("res://my_i18n/item_kit.fr.csv")` reads a CSV in the same
+format into the kit's own domain at run time (give it a `.import` with `importer="keep"` so it isn't imported and is
+exported as is); a `*.csv` placed in `addons/item_kit/i18n/` is read automatically.
+
+**Item names** (`ItemDefinition.display_name`) go through the same lookup, so a name can be a key (`ITEM_CRATE`) or
+plain text ("crate", shown as is unless something translates it).
+
+**Reasons from your code.** Rules (`add_rule()`), placement hosts (`accepts_placement()`, the `reason` of a
+`snap_spot()` answer) and removal hosts (`can_remove()`) return either a String (a translation key, or plain text,
+shown as is) or `[key, {placeholder = value}]` for one with values (a rule or method declared to return `Variant`). A
+value that's an `ItemDefinition` or `ItemInstance` becomes the item's translated name:
+
+```gdscript
+func can_remove(item: ItemInstance) -> Variant:
+	return ["MY_GAME_TAKE_OFF_FIRST", {item = item, what = tr("MY_GAME_ROOF_RACK")}]
+```
+
+An override of a method the kit declares `-> String` (in an `ItemMountHost` subclass: `can_remove()`,
+`accepts_placement()`) must keep that return type, so it returns a key; for one with values, return
+`ItemKitText.text(key, args)` (already translated text passes through unchanged).
+
+Spots keep both forms: `spot.reason` is the text shown (translated), so code comparing it with English still works,
+and `spot.reason_key` / `spot.reason_args` are what it came from (the key, or the plain text as given; `""` and `{}`
+when valid). `kit.removal_refusal(item)` is the shown text, `kit.removal_reason(item)` the
+`{reason, reason_key, reason_args}`. `ItemMountPoint.refusal(item)` is shown text, `refusal_reason(item)` the key form
+(override that one to keep spots' `reason_key`). In your own HUD use `ItemKitText.text(key, args)` for kit keys, and
+make your `ItemTrait.describe()` texts translatable yourself (`tr()`). Warnings and errors in the output log stay in
+English.
 
 ## Impossible Portals
 
@@ -375,6 +430,7 @@ error or warning mentioning portals or travelers.
 | `mount_snap_check` | Mount points on a moving, rolled `RigidBody3D` through the carrier's controls: no host no snap; `ItemMountHost` registers itself; the ghost snaps to a hub and a click mounts through the host (rides the truck, found by the gaze); an occupied hub and a wrong item give red ghosts with the reason; an empty roof mount the ray doesn't hit still snaps; a rule refuses a snap; the setting and the carrier toggle turn snapping off; removal mode takes the item back and frees the point; `mount_item()`, tag matching; unregistered when it leaves the tree |
 | `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events (E leaves a fixed item where it is); with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
 | `removal_check` | Removal mode through the viewport's input: off, E takes loose items only and the game sees left mouse; on, the game doesn't; hold progress, early release and looking away cancel; fixed (with what's on it), attached and host-mounted items come off; a host's refusal is the prompt; `remove_item()` false keeps it; right mouse and a full hand leave the mode; another peer's carrier ignores F; `tag_item_nodes()`, spots on mounted items, a mounted group's member |
+| `i18n_check` | No user-facing string literals in the addon's code (a scan with an allowlist), every key used is in the language file and every key in it is used; representative prompts and reasons byte-identical to the English before localization; a test French file translates every kit key and every sample; project translations translate a host's key, `[key, args]` reasons from a rule, `can_remove()` and `snap_spot()`, and an item name that's a key, and override a kit key; the CSV is kept, not imported |
 | `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |
 | `demo_check` | The demo scene |
 
