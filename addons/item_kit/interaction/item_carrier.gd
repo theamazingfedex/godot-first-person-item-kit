@@ -13,7 +13,9 @@ extends Node
 ## - place_mode (F): placement mode on/off while carrying.
 ##   place_rotate (R) turns it a quarter, place_further / place_closer
 ##   (wheel) move the spot, place_grid (G) cycles the snap grid,
-##   place_cancel (right mouse) leaves placement mode.
+##   place_cancel (right mouse) leaves placement mode. Near a mount point
+##   of a placement host (ItemMountHost) the ghost snaps onto it (red, with
+##   the reason, if the point won't take the item); a click mounts it.
 ## - remove_mode (F too, with an empty hand): removal mode on/off. While
 ##   it's on, holding primary on a fixed, attached or mounted item for
 ##   item_kit/interaction/removal_hold_time (0.75 s) takes it off (with
@@ -37,7 +39,10 @@ extends Node
 
 const PlacementMath = preload("res://addons/item_kit/geometry/placement_math.gd")
 
-## Says what the carrier can do now ("Click to drop the crate"), for a HUD.
+## Says what the carrier can do now ("Click to drop the crate"), for a HUD
+## (translated: see ItemKitText). Keys and buttons in it are the actions'
+## current bindings on the device the player used last (see
+## ItemKitBindings), so it changes after a rebind or a switch to a gamepad.
 signal prompt_changed(text: String)
 ## Removal mode went on or off.
 signal removal_mode_changed(on: bool)
@@ -57,6 +62,10 @@ signal item_removed_by_hand(item: ItemInstance)
 @export var place_distance_min := 0.75
 @export var place_distance_max := 6.0
 @export var place_distance_step := 0.25
+## Placement snaps to mount points (ItemMountPoint, see
+## ItemKit.snap_spot_for()) near the line of sight. Off: this carrier never
+## snaps (the item_kit/placement/snap_enabled setting turns it off for all).
+@export var snap_enabled := true
 ## Snap grid sizes place_grid cycles through (0 is off).
 @export var grid_sizes: Array[float] = [0.0, 0.25, 0.5, 1.0]
 ## A charged throw's speed at full charge, and how long full charge takes.
@@ -110,6 +119,7 @@ var _removal_press := false
 
 func _ready() -> void:
 	ItemKitSettings.ensure_input_actions()
+	ItemKitBindings.track()
 	kit = ItemKit.of(self)
 	if eye != null:
 		hand = Node3D.new()
@@ -151,11 +161,12 @@ func carrier_velocity() -> Vector3:
 
 
 ## The node this carrier's placement ghost belongs to and moves with
-## (ItemKit.show_owned_ghost()): the body the carrier is a child of, so the
-## ghost keeps up with a player riding what they place onto, and each carrier
-## (split screen) has its own ghost. Override to follow another node (the
-## eye, a dedicated node). Null: the carrier uses ItemKit.show_ghost() /
-## hide_ghost() as before (one ownerless ghost in the space, no host body).
+## (ItemKit.show_spot_ghost(), which a host's ghost_visual() can draw): the
+## body the carrier is a child of, so the ghost keeps up with a player riding
+## what they place onto, and each carrier (split screen) has its own ghost.
+## Override to follow another node (the eye, a dedicated node). Null: the
+## carrier uses ItemKit.show_ghost() / hide_ghost() as before (one ownerless
+## ghost in the space, no host body, no ghost_visual()).
 func ghost_owner() -> Node3D:
 	return get_parent() as Node3D
 
@@ -450,15 +461,27 @@ func _update_removal(delta: float) -> void:
 
 func _update_spot() -> void:
 	var e := eye_transform()
-	var hit := ItemRay.cast(kit, carrier_space(), e.origin, e.origin - e.basis.z * place_distance, exclude())
+	var trace := ItemRay.trace(kit, carrier_space(), e.origin, e.origin - e.basis.z * place_distance, exclude())
+	var hit: Dictionary = trace.hit
+	# Where the ray started, in the hit's space: a mount point near the line
+	# of sight snaps even if the ray hit something else (or nothing).
+	var ray_from: Vector3 = (trace.through as Transform3D) * e.origin
 	if hit.is_empty():
-		_spot = {}
-		_carrier_hide_ghost()
-		return
-	_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
+		# Nothing hit: only a snap can give a spot (an empty mount point has
+		# nothing to hit), probing where the ray ended.
+		var probe := {position = trace.end, space = trace.space, through = trace.through, ray_from = ray_from}
+		_spot = kit.snap_spot_for(held, probe) if snap_enabled else {}
+		if _spot.is_empty():
+			_carrier_hide_ghost()
+			return
+	else:
+		hit.ray_from = ray_from
+		if not snap_enabled:
+			hit.snap_off = true
+		_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
 	var o := ghost_owner()
 	if o != null:
-		kit.show_owned_ghost(o, held, _spot.transform, _spot.valid, _spot.space, _spot.get("host"))
+		kit.show_spot_ghost(o, held, _spot)
 	else:
 		kit.show_ghost(held, _spot.transform, _spot.valid, _spot.space)
 	held.visual.visible = false
@@ -470,26 +493,31 @@ func _update_prompt() -> void:
 	if held == null:
 		prompt = _empty_hand_prompt(_removal_aimed)
 	elif placing:
-		prompt = (_spot.reason if not _spot.is_empty() and not _spot.valid
-			else "Click to place the %s   |   R: turn   |   G: grid" % held.definition.display_name)
+		if not _spot.is_empty() and not _spot.valid:
+			prompt = _spot.reason
+		elif _spot.get("snap") != null:
+			prompt = ItemKitText.text("ITEM_KIT_PROMPT_MOUNT", {item = held})
+		else:
+			prompt = ItemKitText.text("ITEM_KIT_PROMPT_PLACE", {item = held})
 	else:
-		prompt = "Click to drop, hold to throw the %s   |   F: place it" % held.definition.display_name
+		prompt = ItemKitText.text("ITEM_KIT_PROMPT_DROP_OR_THROW", {item = held})
 
 
 # What an empty hand can do with the item looked at (null: nothing).
+# Texts are translation keys (ItemKitText; `{item}` = the item's name).
 func _empty_hand_prompt(item: ItemInstance) -> String:
 	var loose := item != null and ItemKit.root_of(item).state == ItemInstance.State.LOOSE
-	var what := item.definition.display_name if item != null else ""
+	var what := {item = item}
 	if not removing:
 		if item == null:
 			return ""
-		return "E: pick up the %s" % what if loose else "F, then hold click: take the %s off" % what
+		return ItemKitText.text("ITEM_KIT_PROMPT_PICK_UP" if loose else "ITEM_KIT_PROMPT_REMOVAL_HINT", what)
 	if item == null:
-		return "Removal mode: hold click on something to take it off   |   F: done"
+		return ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_MODE")
 	if loose:
-		return "E: pick up the %s   |   F: leave removal mode" % what
+		return ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_PICK_UP", what)
 	var why := kit.removal_refusal(item)
-	return why if not why.is_empty() else "Hold click to take the %s off   |   F: done" % what
+	return why if not why.is_empty() else ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_TAKE", what)
 
 
 func _track_swing(delta: float) -> void:

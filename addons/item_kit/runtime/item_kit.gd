@@ -16,6 +16,13 @@ extends Node3D
 ## - add_rule(callable): a placement rule, `func(ctx: Dictionary) -> String`
 ##   returning why a spot is refused ("" for fine); ctx has item, spot,
 ##   space, hit.
+##
+## Every reason (the kit's, a rule's, a host's) is a translation key or plain
+## text, or `[key, {placeholder = value}]` (that form needs the rule to
+## return a Variant). The kit shows it through ItemKitText.text() (the
+## project's translations, then the kit's language file), so `spot.reason`
+## is the text shown and `spot.reason_key` / `spot.reason_args` what it came
+## from (see ItemKitText).
 ## - add_passage(passage): an opening rays and drops go through (see
 ##   ItemPassage). The Impossible Portals bridge adds one for its portals.
 ## - add_placement_host(host): a body (a vehicle) that takes items placed on
@@ -141,8 +148,8 @@ func remove_passage(passage: ItemPassage) -> void:
 ## shapes, or its descendants' shapes, are hit) or any object with
 ## `placement_body() -> Node3D` naming that body. It answers:
 ## - `accepts_placement(item: ItemInstance, hit: Dictionary) -> String`
-##   (optional): "" to accept, else why not (shown as the prompt, with a red
-##   ghost). Runs after the kit's own checks and the rules (add_rule()).
+##   (optional): "" to accept, else why not (a translation key or plain
+##   text, or `[key, args]`; shown as the prompt, with a red ghost). Runs after the kit's own checks and the rules (add_rule()).
 ## - `place_item(item: ItemInstance, spot: Dictionary) -> bool`: takes the
 ##   item, typically `kit.mount(item, space, self)` and nodes of its own at
 ##   `spot.local_transform` under its body; true if it did. False leaves the
@@ -150,7 +157,8 @@ func remove_passage(passage: ItemPassage) -> void:
 ## Removal (ItemCarrier's removal mode, take_off()): for a MOUNTED item it
 ## owns (ItemInstance.host), a host may also answer, both optional:
 ## - `can_remove(item: ItemInstance) -> String`: "" to let it come off, else
-##   why not (shown as the prompt; "Take the light off the rack first").
+##   why not (a translation key or plain text, or `[key, args]`; shown as
+##   the prompt; "Take the light off the rack first").
 ##   Asked about the item aimed at (a member of a mounted group is asked
 ##   about through its group's root's host). Without it: always allowed.
 ## - `remove_item(item: ItemInstance) -> bool`: let go of it (free the nodes
@@ -159,6 +167,11 @@ func remove_passage(passage: ItemPassage) -> void:
 ##   it, the kit just takes it (free your nodes on item_picked_up).
 ## For the gaze to find a mounted item, tag the collision nodes built for it
 ## with tag_item_nodes(); a hit on them also hands placement to its host.
+## Snapping (optional): a host with fixed attachment points answers
+## - `snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary`: a whole
+##   spot to snap the item to (see snap_spot_for()), or {} for none. Asked
+##   before the surface spot is worked out; mount_point_spot() does it for
+##   ItemMountPoints. ItemMountHost is a ready-made host that does all this.
 func add_placement_host(host: Object) -> void:
 	if host != null and host not in _placement_hosts:
 		_placement_hosts.append(host)
@@ -386,23 +399,31 @@ func mount(item: ItemInstance, space: ItemSpace = null, host: Object = null) -> 
 
 
 ## Why `item` can't be taken off what it's on into a hand (removal mode), or
-## "" if it can. Only items that aren't loose come off this way: FIXED and
-## ATTACHED ones always can; a MOUNTED one (or a member of a mounted group)
-## asks its group's owner (ItemInstance.host), `can_remove(item) -> String`
-## if the host has it. Loose and held items get a reason.
+## "" if it can, as the text to show (translated, see ItemKitText; the key
+## is in removal_reason()). Only items that aren't loose come off this way:
+## FIXED and ATTACHED ones always can; a MOUNTED one (or a member of a
+## mounted group) asks its group's owner (ItemInstance.host),
+## `can_remove(item)` if the host has it: a String (a translation key or
+## plain text, "" = it may) or `[key, {placeholder = value}]`. Loose and
+## held items get a reason.
 func removal_refusal(item: ItemInstance) -> String:
+	return removal_reason(item).reason
+
+
+## removal_refusal() with the untranslated key: `{reason, reason_key,
+## reason_args}` (see ItemKitText.reason()), all empty if it may come off.
+func removal_reason(item: ItemInstance) -> Dictionary:
 	if item == null:
-		return "Nothing to take off"
+		return ItemKitText.reason("ITEM_KIT_REASON_NOTHING_TO_TAKE_OFF")
 	var group := root_of(item)
 	if item.state == State.HELD or group.state == State.HELD:
-		return "It's in a hand"
+		return ItemKitText.reason("ITEM_KIT_REASON_IN_A_HAND")
 	if item.state == State.LOOSE:
-		return "It isn't on anything"
+		return ItemKitText.reason("ITEM_KIT_REASON_NOT_ON_ANYTHING")
 	if group.state == State.MOUNTED and group.host != null and is_instance_valid(group.host) \
 			and group.host.has_method(&"can_remove"):
-		var why: Variant = group.host.call(&"can_remove", item)
-		return why if why is String else ""
-	return ""
+		return ItemKitText.reason(group.host.call(&"can_remove", item))
+	return ItemKitText.reason("")
 
 
 ## Takes an item that isn't loose (and what's on it) off what it's on, into
@@ -461,8 +482,10 @@ func detach(item: ItemInstance) -> void:
 # --- Placement ---------------------------------------------------------------------
 
 ## Where `item` would go against the surface of a hit from ItemRay.cast():
-## {transform, normal, space, through, parent, host, hit, valid, reason}
-## (plus local_transform on a host). `forward` and
+## {transform, normal, space, through, parent, host, hit, valid, reason,
+## reason_key, reason_args} (plus local_transform on a host). `reason` is
+## the text shown ("" when valid), `reason_key` the key (or plain text) it
+## came from and `reason_args` its values (see ItemKitText.reason()). `forward` and
 ## `up_hint` are the viewer's, in the coordinates the ray started in (the
 ## hit's `through` maps them across passages); `turn` turns it about the
 ## surface's normal; `grid` > 0 snaps it to a grid of that size from
@@ -475,8 +498,18 @@ func detach(item: ItemInstance) -> void:
 ## the surface test and the item's orientation, comes from
 ## surface_frame(hit): the space's +Y unless the hit, a frame provider or a
 ## placement host gives a body's frame (a tilted vehicle).
+## Snapping comes first: if a placement host snaps the item to one of its
+## points (snap_spot_for()) and the snap is valid, that spot is returned
+## instead (with `snap` set; turn and grid don't apply to it). A refused
+## snap (a taken point, an item it doesn't take) is returned only when the
+## surface spot is refused too (aiming at the host's body or the point's
+## occupant), so it explains why; a valid surface spot near a mount (the
+## floor past a vehicle) wins over it.
 func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Vector3, turn := 0.0,
 		grid := 0.0, grid_origin := Vector3.ZERO) -> Dictionary:
+	var snapped := snap_spot_for(item, hit)
+	if not snapped.is_empty() and snapped.valid:
+		return snapped
 	var def := item.definition
 	var space: ItemSpace = hit.get("space", root_space)
 	var through: Transform3D = hit.get("through", Transform3D.IDENTITY)
@@ -493,7 +526,7 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 	if grid > 0.0:
 		pos = frame * _PlacementMath.snap_position(def, basis_f, to_frame * pos, n_f, to_frame * grid_origin, grid)
 	var spot := {transform = Transform3D(frame * basis_f, pos), normal = n, space = space, through = through,
-		parent = null, host = null, hit = hit, valid = false, reason = ""}
+		parent = null, host = null, hit = hit, valid = false, reason = "", reason_key = "", reason_args = {}}
 	var under := item_from_hit(hit)
 	if under != null and root_of(under).state == State.FIXED:
 		spot.parent = under
@@ -505,26 +538,202 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 			var to_world := space.space_to_world() * (spot.transform as Transform3D)
 			spot.local_transform = host_body.global_transform.affine_inverse() * to_world
 	if not _PlacementMath.surface_ok(def, n_f):
-		spot.reason = "It goes on %s" % _PlacementMath.surface_name(def)
+		_kit_set_reason(spot, "ITEM_KIT_REASON_SURFACE_" + _PlacementMath.surface_key(def))
 	elif under != null and root_of(under).state == State.LOOSE:
-		spot.reason = "Place it on something that isn't loose"
+		_kit_set_reason(spot, "ITEM_KIT_REASON_ON_LOOSE")
 	elif under != null and root_of(under).state == State.MOUNTED and spot.host == null:
 		# Fixed in the world, it would be left behind by what the item rides.
-		spot.reason = "Nothing here takes it"
+		_kit_set_reason(spot, "ITEM_KIT_REASON_NO_HOST")
 	elif not fits(item, space, spot.transform):
-		spot.reason = "Something is in the way"
+		_kit_set_reason(spot, "ITEM_KIT_REASON_BLOCKED")
 	else:
 		var ctx := {item = item, spot = spot, space = space, hit = hit}
 		for rule in rules:
-			var reason: String = rule.call(ctx)
-			if not reason.is_empty():
-				spot.reason = reason
+			if _kit_set_reason(spot, rule.call(ctx)):
 				break
-		if spot.reason.is_empty() and spot.host != null and spot.host.has_method(&"accepts_placement"):
-			var why: Variant = spot.host.call(&"accepts_placement", item, hit)
-			spot.reason = why if why is String else ""
-	spot.valid = spot.reason.is_empty()
+		if spot.reason_key.is_empty() and spot.host != null and spot.host.has_method(&"accepts_placement"):
+			_kit_set_reason(spot, spot.host.call(&"accepts_placement", item, hit))
+	spot.valid = spot.reason_key.is_empty()
+	if not spot.valid and not snapped.is_empty():
+		return snapped
 	return spot
+
+
+## Whether placement snaps to placement hosts' points (snap_spot_for()): the
+## item_kit/placement/snap_enabled setting (on by default). Override to
+## switch it at run time.
+func snapping_enabled() -> bool:
+	return bool(ItemKitSettings.value("placement/snap_enabled"))
+
+
+## The spot a placement host snaps `item` to near `hit` (any ray hit, or a
+## probe {position, space, through} where a ray ended on nothing), or {} for
+## none. Every registered host with `snap_spot(item, hit) -> Dictionary` is
+## asked; a valid answer beats a refused one, then the one nearest the hit
+## wins. An answer is a whole spot: `transform` (in the hit's space),
+## `local_transform` (in the host body's frame), `reason` ("" = fine; else
+## why not, shown with a red ghost: a translation key or plain text, or
+## `[key, args]`; it becomes the shown `reason` plus `reason_key` and
+## `reason_args`) and `snap` (which point: an ItemMountPoint, an id...);
+## missing keys are filled in (`host` = the host, `hit`, `space`,
+## `through`, `normal`, `parent` null), and `valid` is `reason` empty. The rules (add_rule()) then run on a valid one; the
+## overlap test (fits()) and accepts_placement() don't (the host chose the
+## point). {} when snapping is off (snapping_enabled()) or the hit has
+## `snap_off = true` (a carrier with snapping off).
+## `hit.ray_from` (optional, in the hit's space coordinates) is where the
+## ray started, so a host can snap to a point near the line of sight rather
+## than only near where it hit (an empty mount point has nothing to hit).
+func snap_spot_for(item: ItemInstance, hit: Dictionary) -> Dictionary:
+	if item == null or hit.is_empty() or not hit.has("position") or _placement_hosts.is_empty() \
+			or hit.get("snap_off", false) or not snapping_enabled():
+		return {}
+	var at := hit_world_position(hit)
+	var best := {}
+	var best_distance := INF
+	for host in _placement_hosts.duplicate():
+		if not is_instance_valid(host) or not host.has_method(&"snap_spot"):
+			continue
+		var answer: Variant = host.call(&"snap_spot", item, hit)
+		if not answer is Dictionary or (answer as Dictionary).is_empty() or not answer.has("transform"):
+			continue
+		var spot: Dictionary = (answer as Dictionary).duplicate()
+		var space: ItemSpace = spot.get("space", hit.get("space", root_space))
+		var t: Transform3D = spot.transform
+		spot.space = space
+		spot.host = spot.get("host", host)
+		spot.hit = spot.get("hit", hit)
+		spot.through = spot.get("through", hit.get("through", Transform3D.IDENTITY))
+		spot.normal = spot.get("normal", t.basis.y.normalized())
+		spot.parent = null
+		spot.snap = spot.get("snap")
+		# A spot from mount_point_spot() comes with its reason already shown
+		# and keyed: kept only while the key still gives the text shown (a
+		# host may have changed `reason` since). Any other answer's reason is
+		# a key, text or [key, args].
+		if not (spot.has("reason_key") and spot.get("reason") is String
+				and ItemKitText.text([spot.reason_key, spot.get("reason_args", {})]) == spot.reason):
+			_kit_set_reason(spot, spot.get("reason", ""))
+		spot.valid = spot.reason_key.is_empty() and spot.get("valid", true)
+		if not spot.has("local_transform"):
+			var body := placement_host_body(spot.host)
+			if body != null and body.is_inside_tree():
+				spot.local_transform = body.global_transform.affine_inverse() * space.space_to_world() * t
+		var d := (space.space_to_world() * t.origin).distance_to(at)
+		if best.is_empty() or (spot.valid and not best.valid) or (spot.valid == best.valid and d < best_distance):
+			best = spot
+			best_distance = d
+	if best.is_empty() or not best.valid:
+		return best
+	var ctx := {item = item, spot = best, space = best.space, hit = hit}
+	for rule in rules:
+		if _kit_set_reason(best, rule.call(ctx)):
+			best.valid = false
+			break
+	return best
+
+
+# Puts a reason (a key or plain text, [key, args], or none) on a spot as
+# `reason` (shown, translated), `reason_key` and `reason_args`. True if it
+# is a refusal (the key isn't empty).
+static func _kit_set_reason(spot: Dictionary, value: Variant) -> bool:
+	var r := ItemKitText.reason(value)
+	spot.reason = r.reason
+	spot.reason_key = r.reason_key
+	spot.reason_args = r.reason_args
+	return not r.reason_key.is_empty()
+
+
+## The default snapping for a host with ItemMountPoints (ItemMountHost uses
+## it; a host of your own can call it from its snap_spot()): the spot on
+## the point among `points` nearest the hit within the point's snap_radius
+## (nearest the line of sight from `hit.ray_from` to the hit, when the hit
+## has it; on the host's own body a little past the hit too), preferring a
+## point that takes the item. A point behind a surface that isn't the
+## host's (a wall between) isn't snapped to. The item's origin goes
+## on the point with the point's axes (+Y out of a floor mount, +Z out of a
+## wall mount). `snap` is the point; `reason` its refusal (ItemMountPoint.
+## refusal(): taken, or a tag that doesn't match). {} if no point is near,
+## or the host's body isn't in the hit's world.
+func mount_point_spot(item: ItemInstance, hit: Dictionary, points: Array, host: Object) -> Dictionary:
+	var body := placement_host_body(host)
+	if item == null or body == null or not body.is_inside_tree() or hit.is_empty() or not hit.has("position"):
+		return {}
+	var space: ItemSpace = hit.get("space", root_space)
+	if not is_instance_valid(space.body_parent) or not space.body_parent.is_inside_tree() \
+			or space.body_parent.get_world_3d() != body.get_world_3d():
+		return {}
+	var to_world := space.space_to_world()
+	var at := to_world * (hit.position as Vector3)
+	var from: Vector3 = to_world * (hit.ray_from as Vector3) if hit.has("ray_from") else at
+	var dir := (at - from).normalized()
+	# Looking at what's on a point is looking at the point.
+	var under := item_from_hit(hit)
+	var under_root: ItemInstance = root_of(under) if under != null else null
+	# Whether the hit is on the host (its body, or an item it holds). Off
+	# the host, a point behind the surface hit (through a wall or floor)
+	# can't be snapped to.
+	var on_host := under_root != null and under_root.host == host
+	var collider: Object = hit.get("collider")
+	if collider == null and hit.has("collider_id"):
+		collider = instance_from_id(hit.collider_id)
+	var n := collider as Node
+	while n != null and not on_host:
+		on_host = n == body
+		n = n.get_parent()
+	var facing := Vector3.ZERO
+	if not on_host and hit.has("normal"):
+		facing = (to_world.basis * (hit.normal as Vector3)).normalized()
+	var best: ItemMountPoint = null
+	var best_ok := false
+	var best_distance := INF
+	for p in points:
+		var point := p as ItemMountPoint
+		if point == null or not point.is_inside_tree():
+			continue
+		var where := point.global_position
+		if (where - at).dot(facing) < -0.02:
+			continue
+		# On the host, the line of sight counts a little past the hit (a
+		# point just under the host's surface).
+		var end: Vector3 = at + dir * point.snap_radius if on_host else at
+		var d := Geometry3D.get_closest_point_to_segment(where, from, end).distance_to(where)
+		if under_root != null and point.occupant == under_root:
+			d = 0.0
+		if d > point.snap_radius:
+			continue
+		var ok := point.refusal(item).is_empty()
+		if best == null or (ok and not best_ok) or (ok == best_ok and d < best_distance):
+			best = point
+			best_ok = ok
+			best_distance = d
+	if best == null:
+		return {}
+	var world := best.snap_transform()
+	var t := to_world.affine_inverse() * world
+	var normal := t.basis.y
+	if item.definition.attach == ItemDefinition.Attach.WALL:
+		normal = t.basis.z
+	elif item.definition.attach == ItemDefinition.Attach.CEILING:
+		normal = -t.basis.y
+	var spot := {transform = t, local_transform = body.global_transform.affine_inverse() * world,
+		normal = normal.normalized(), space = space, through = hit.get("through", Transform3D.IDENTITY),
+		parent = null, host = host, hit = hit, snap = best}
+	# The point's refusal() is what's shown; its key comes from
+	# refusal_reason() when that gives the same text (a subclass may
+	# override refusal() alone: then the text is the key).
+	var shown := best.refusal(item)
+	var keyed: Variant = best.refusal_reason(item)
+	_kit_set_reason(spot, keyed if ItemKitText.text(keyed) == shown else shown)
+	spot.reason = shown
+	spot.valid = shown.is_empty()
+	return spot
+
+
+## Where a hit is in its world: its `position` (in its space's coordinates,
+## `hit.space`, default the root space) mapped by space_to_world().
+func hit_world_position(hit: Dictionary) -> Vector3:
+	var space: ItemSpace = hit.get("space", root_space)
+	return space.space_to_world() * (hit.get("position", Vector3.ZERO) as Vector3)
 
 
 ## The frame placement on `hit` is worked out in, as a rotation in the hit's
@@ -588,7 +797,8 @@ func fits(item: ItemInstance, space: ItemSpace, t: Transform3D) -> bool:
 	return true
 
 
-# The meta on a placement ghost: the [item, valid, space] it was built for.
+# The meta on a placement ghost: the [item, valid, space] it was built for
+# (+ [host, snap] when the host has ghost_visual()).
 const _KIT_GHOST_META := &"item_kit_ghost"
 
 
@@ -636,8 +846,52 @@ func ghost() -> Node3D:
 ## - else the space's visual_parent, at `t` (as show_ghost()).
 ## Its physics interpolation is reset on every call (and so whenever it's
 ## reparented), so it never streaks.
+## A host with ghost_visual() draws the ghost itself (see show_spot_ghost());
+## called here, its `spot` holds only transform, valid, space and host.
 func show_owned_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, valid: bool,
 		space: ItemSpace = null, host: Object = null) -> void:
+	_kit_show_ghost(ghost_owner, item, t, valid, space, host, {})
+
+
+## Shows `ghost_owner`'s placement preview (null: the ownerless one) of a
+## group at a spot from spot_for(), where show_owned_ghost() would put it
+## (host body > owner > visual_parent), with the spot's host. The way
+## ItemCarrier shows its ghost.
+## If the spot's host has the optional method
+## `ghost_visual(item: ItemInstance, spot: Dictionary) -> Node3D`, the ghost
+## is the node it returns (say, the item in its attached form), placed at the
+## spot: its own transform is kept, in the item's frame. Return a new node
+## that has no parent; the kit owns and frees it. The kit makes it inert
+## (ItemVisualsDefault.make_inert(): nothing in it collides, takes rays or
+## simulates, and its processing is off) and tints it with the ghost
+## materials (GHOST where valid, GHOST_BAD where not), like every ghost. Null
+## (or no method): the item's own model, as always. The hook is asked again
+## only when the item, `spot.valid`, the space, the host or `spot.snap`
+## (null if missing) change; otherwise the node is kept and moved.
+## With no hook on the host this is exactly show_owned_ghost() (which it
+## calls, so a subclass overriding that still sees every ghost).
+func show_spot_ghost(ghost_owner: Node3D, item: ItemInstance, spot: Dictionary) -> void:
+	var host: Object = spot.get("host")
+	var space: ItemSpace = spot.get("space")
+	if not _kit_has_ghost_visual(host):
+		show_owned_ghost(ghost_owner, item, spot.transform, spot.valid, space, host)
+		return
+	_kit_show_ghost(ghost_owner, item, spot.transform, spot.valid, space, host, spot)
+
+
+func _kit_has_ghost_visual(host: Object) -> bool:
+	return host != null and is_instance_valid(host) and host.has_method(&"ghost_visual")
+
+
+# The cache key part for a value that may be an object (freed later): its id.
+static func _kit_key_part(v: Variant) -> Variant:
+	if v is Object:
+		return (v as Object).get_instance_id() if is_instance_valid(v) else 0
+	return v
+
+
+func _kit_show_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, valid: bool,
+		space: ItemSpace, host: Object, spot: Dictionary) -> void:
 	space = space if space != null else root_space
 	if not is_instance_valid(ghost_owner):
 		ghost_owner = null
@@ -654,10 +908,20 @@ func show_owned_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, v
 	_kit_prune_ghosts()
 	var id := ghost_owner.get_instance_id() if ghost_owner != null else 0
 	var ghost_node: Node3D = (_kit_ghosts[id] as Array)[1] if _kit_ghosts.has(id) else null
+	var hooked := _kit_has_ghost_visual(host)
 	var key := [item, valid, space]
+	if hooked:
+		key.append_array([_kit_key_part(host), _kit_key_part(spot.get("snap"))])
 	if ghost_node == null or ghost_node.get_meta(_KIT_GHOST_META) != key:
 		_kit_free_ghost(id)
-		ghost_node = build_group_visual(item, ItemVisualsDefault.GHOST if valid else ItemVisualsDefault.GHOST_BAD)
+		var look: StringName = ItemVisualsDefault.GHOST if valid else ItemVisualsDefault.GHOST_BAD
+		ghost_node = null
+		if hooked:
+			if spot.is_empty():
+				spot = {transform = t, valid = valid, space = space, host = host}
+			ghost_node = _kit_host_ghost(host, item, spot, look)
+		if ghost_node == null:
+			ghost_node = build_group_visual(item, look)
 		ghost_node.name = "PlacementGhost"
 		ghost_node.set_meta(_KIT_GHOST_META, key)
 		parent.add_child(ghost_node)
@@ -668,6 +932,28 @@ func show_owned_ghost(ghost_owner: Node3D, item: ItemInstance, t: Transform3D, v
 	_kit_ghosts[id] = [ghost_owner, ghost_node]
 	ghost_node.transform = local
 	ghost_node.reset_physics_interpolation()
+
+
+# The ghost a host draws (ghost_visual()), inert and tinted, under a plain
+# container; null when it gives none (or one it can't hand over).
+func _kit_host_ghost(host: Object, item: ItemInstance, spot: Dictionary, look: StringName) -> Node3D:
+	var v: Variant = host.call(&"ghost_visual", item, spot)
+	if v == null or not is_instance_valid(v) or not (v is Node):
+		return null
+	var node: Node = v
+	if node.get_parent() != null:
+		push_warning("ItemKit: ghost_visual() gave a node that already has a parent; showing the item's own model instead.")
+		return null
+	if not (node is Node3D):
+		push_warning("ItemKit: ghost_visual() gave a node that isn't a Node3D; showing the item's own model instead.")
+		node.free()
+		return null
+	var container := Node3D.new()
+	container.add_child(node)
+	ItemVisualsDefault.make_inert(container)
+	ItemVisualsDefault.apply_look(container, look)
+	container.process_mode = Node.PROCESS_MODE_DISABLED
+	return container
 
 
 ## Hides `ghost_owner`'s placement preview (null: the ownerless one), leaving

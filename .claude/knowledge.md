@@ -14,12 +14,13 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 
 | Path | Contents |
 |---|---|
-| `item_kit_settings.gd` | `ItemKitSettings`: every setting with a default; `value(key)`, `action(verb)`, `ensure_input_actions()` |
+| `item_kit_settings.gd` | `ItemKitSettings`: every setting with a default; `value(key)`, `action(verb)`, `ensure_input_actions()`, `binding_label(action, hold := false)`, `binding_glyph(action)` |
 | `plugin.gd/.cfg` | Editor plugin; only shows the settings. Nothing needs it at run time |
 | `data/` | `ItemDefinition`, `ItemCategory`, `ItemTrait` (base), `ItemGenerator` (abstract base), `ItemCatalog` (static), `ItemMarker`, `ItemVisualsDefault` |
 | `geometry/` | `ItemGeometry` (shapes, corners, markers from a model), `placement_math.gd` (no class_name; preload it), `ItemCarryMath` |
-| `runtime/` | `ItemKit` (manager node), `ItemInstance`, `ItemSpace`, `ItemPassage`, `ItemRay` |
+| `runtime/` | `ItemKit` (manager node), `ItemInstance`, `ItemSpace`, `ItemPassage`, `ItemRay`, `ItemMountPoint`, `ItemMountHost` |
 | `interaction/` | `ItemCarrier` (the player's hands node) |
+| `i18n/` | `item_kit.en.csv` (every shown text, by key; `.import` = `keep`), `ItemKitText` (static lookup), `ItemKitBindings` (bound-key labels, last-used device) |
 | `bridges/impossible_portals/` | `ItemPortalsBridge`, `ItemPortalPassage` |
 | `demo/` | `demo.tscn` (main scene of this repo), three items |
 | `tests/` | `*_check.gd`, run by `tools/item_kit_check.sh` in an empty temp project |
@@ -100,6 +101,37 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     placing, returns false). `placement_host_for` first checks the hit item: a MOUNTED group whose `host` is a
     registered host → that host (a mounted item's own body needn't be under the host body). A spot on a MOUNTED item
     with no host is refused "Nothing here takes it" (fixing it in the world would leave it behind).
+  - Snapping (#22): optional host hook `snap_spot(item, hit) -> Dictionary` (a whole spot or {}).
+    `snap_spot_for(item, hit)` asks every registered host that has it (valid beats refused, then nearest to
+    `hit_world_position(hit)`), fills missing keys (`host`, `hit`, `space`, `through`, `normal` = basis.y, `parent`
+    null, `snap`, `local_transform` from the host body), `valid` = `reason` empty, then runs the rules on a valid one
+    (not `fits()`, not `accepts_placement()`). `spot_for()` calls it **first** and returns a **valid** answer as is
+    (turn/grid ignored); a refused answer is returned only if the surface spot is invalid too (else a refused point
+    near the line of sight would block placing on the floor past a vehicle; review on #27). Off when `snapping_enabled()` (setting `placement/snap_enabled`) is false, the hit has `snap_off = true`
+    (carrier toggle), no hosts, or the hit has no `position`. `hit.ray_from` (hit-space coordinates, optional): the
+    ray's start, so snapping can test the line of sight. `mount_point_spot(item, hit, points, host)` = default logic:
+    per `ItemMountPoint` in the hit's World3D, distance from the point to the segment `ray_from → hit + dir *
+    snap_radius` (extension only when the hit is on the host: its body or an item it holds; just the hit without
+    `ray_from`; off the host a point behind the hit surface, dot with the hit normal < -2 cm, is skipped), 0 if the hit names the point's occupant (an occupant hides its
+    point); within `snap_radius`; a point that takes the item beats one that refuses, then nearest; transform =
+    `point.snap_transform()` (orthonormalized) mapped into the hit's space; `snap` = the point; `reason` =
+    `point.refusal(item)`. The carrier stays the only writer of its ghost; sibling #23 keys the ghost cache by
+    `spot.get("snap")`.
+  - **`ItemMountPoint`** (Marker3D): `accepted_tags` (empty = any), `rejected_tags`, `tag_match` EXACT/PREFIX (item
+    tag `begins_with` the wanted one), `snap_radius` 0.5, `occupant` (host-maintained); `is_occupied()` (occupant
+    still MOUNTED), `refusal(item)` ("The X is already here" / "The X doesn't go here"; shown text of
+    `refusal_reason(item)`, `[ITEM_KIT_REASON_MOUNT_TAKEN|WRONG_ITEM, {item = def}]`), `matches_any`,
+    `snap_transform()`.
+  - **`ItemMountHost`** (Node3D on the body): `_enter_tree` finds the kit (`ItemKit.of`), `add_placement_host(self)`,
+    connects kit signals (picked_up/removed/mounted/placed/dropped → `_sync`); `_exit_tree` unregisters.
+    `placement_body()` = `body` export or parent; `mount_points()` = ItemMountPoints under the host node;
+    `snap_spot` → `kit.mount_point_spot`; `accepts_placement` refuses (key `ITEM_KIT_REASON_USE_MOUNT_POINT`) unless
+    `free_placement`; `place_item` needs `spot.snap` = one of its points that takes the item (or free_placement),
+    `kit.mount(item, spot.space, self)`, then builds under the point a visual + a StaticBody3D (item layer, mask 0,
+    exception with the body, shapes tagged by `add_group_shapes`) and sets `occupant`. `mount_item(item, point,
+    space)` from code. No `ghost_visual` of its own (default ghost, locked on the host body); a subclass adding one
+    gets #23's snap-keyed rebuilds. `can_remove` "" ; `remove_item` frees nodes + point (a member: nodes freed, group rebuilt by
+    `_sync` once the kit took it). `_sync` lets go of items no longer MOUNTED with host = self / not in `kit.items`.
   - Removal (#16): `removal_refusal(item) -> String` ("" = may come off; LOOSE/HELD get a reason; a MOUNTED group
     asks `root.host.can_remove(item)` if the method exists, about the aimed member). `take_off(item, hand) -> bool`:
     MOUNTED → `root.host.remove_item(item)` if it exists (false → stays), then `pick_up()` (FIXED/ATTACHED: the
@@ -122,6 +154,17 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     non-null → owned variants with `spot.host`; null → `show_ghost()`/`hide_ghost()` (no host parenting). The carrier
     hides its own ghost on `_exit_tree` too (one on a host body would outlive it). A subclass overriding
     `show_ghost()`/`hide_ghost()` doesn't see owned ghosts unless it overrides the owned variants too.
+  - Host ghosts (#23): optional host method `ghost_visual(item, spot) -> Node3D`. `show_spot_ghost(ghost_owner,
+    item, spot)` (new method, not a param: rule above) is what the carrier calls when `ghost_owner()` is non-null;
+    with no hook on `spot.host` it just calls `show_owned_ghost(...)` (so overrides of that still see it), else
+    `_kit_show_ghost(..., spot)`. `show_owned_ghost()` also asks a hooked host, with a minimal spot `{transform,
+    valid, space, host}`. Both share `_kit_show_ghost` (same parent rules). Key: `[item, valid, space]` with no hook
+    (unchanged), `+ [host id, snap]` with one (`_kit_key_part`: Objects → instance id; `spot.snap` from #22, missing =
+    null); the hook is called only on a rebuild. `_kit_host_ghost`: the node must be a parentless `Node3D` (has a
+    parent → warning, default; non-Node3D → warning, freed, default; null → default); wrapped in a plain container
+    (so a body at its top gets stripped), `ItemVisualsDefault.make_inert()` (`_strip` + joints freed, CSG
+    `use_collision` off, GridMap/SoftBody layers 0, ray/shape casts off), `apply_look()` (the GHOST/GHOST_BAD tint
+    `build()` uses), container `process_mode` DISABLED. Default ghosts are built exactly as before.
   - Lookups: `item_from_hit(hit)` (shape meta → member, else body meta; accepts `collider` or `collider_id`, guards
     the shape index), `item_of_body`, `transform_of`, `items_in(space)`.
   - Group building blocks (public, used by hosts that subclass): static `members(root)` →
@@ -171,7 +214,10 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   sets `held`, removal off, `item_removed_by_hand`), `set_removing(on)` (only with empty, usable hands),
   `removal_hold_seconds()` (`removal_hold_time` export, <0 = setting), `removal_target()`, `release(extra_speed, thrown)`, `drop_spot()` (hold point, kept clear of the
   body, pulled in front of obstacles, mapped across passages, velocity = carrier + swing throw), `set_placing()`,
-  `placement_spot()`, `place_held()`, `charged_speed()`. Input: interact (E) pick up LOOSE / drop; primary (LMB) click = drop,
+  `placement_spot()`, `place_held()`, `charged_speed()`, `snap_enabled` export (per-carrier snap toggle).
+  `_update_spot` uses `ItemRay.trace` (same hit as `cast`), adds `ray_from` (= `trace.through * eye`) and, toggle
+  off, `snap_off` to the hit; on a miss it asks `kit.snap_spot_for(held, {position = trace.end, space, through,
+  ray_from})` (an empty mount in mid-air), else no spot as before. Snapped valid prompt: "Click to mount the X here". Input: interact (E) pick up LOOSE / drop; primary (LMB) click = drop,
   hold > `throw_hold_time` then release = charged throw; place_mode (F); place_rotate (R, quarter turn);
   place_further/closer (wheel); place_grid (G); place_cancel (RMB, also leaves removal mode). remove_mode (F too:
   checked first with `held == null`, so F while holding stays place_mode): removal mode `removing`; while on (or while
@@ -189,12 +235,86 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   constants are defaulted parameters); `placement_math.gd` (`surface_ok`, `surface_name`, `placement_basis`,
   `grid_forward`, `snap_position` (footprint centred in whole squares), `snap_position_turned`, `wall_basis`).
 
+## Localization (#24)
+
+- **Every user-facing text is a key** in `i18n/item_kit.en.csv` (Godot's CSV translation format, `keys,en`,
+  `{placeholders}`): carrier prompts `ITEM_KIT_PROMPT_*`, reasons `ITEM_KIT_REASON_*`, surface names
+  `ITEM_KIT_SURFACE_*`, `ITEM_KIT_DESCRIBE_SEPARATOR` ("; " in `describe()`). Code calls
+  `ItemKitText.text(key, args)`; never write a shown sentence in code (`i18n_check` scans every `.gd`/`.tscn` outside
+  `tests/` for two-word or %-format literals outside `push_warning`/`push_error`/`print*`/`assert`; non-player texts
+  go in its `ALLOWED`; it also fails on a used key missing from the file or a file key nobody uses; a key built from a
+  prefix, `"ITEM_KIT_SURFACE_" + surface_key(def)`, counts its prefix literal as the use). Warnings/errors stay
+  English literals.
+- **Lookup** (`ItemKitText.text`): (1) `TranslationServer.translate(key)` (the project's main domain; any answer
+  other than the key wins, so projects override kit keys); (2) the kit's own TranslationDomain `item_kit`
+  (`get_or_add_domain`), which follows the server locale and falls back to the `en` fallback locale; (3) the parsed
+  English `Translation` directly (any fallback setting); (4) the key itself (plain text passes through). Then
+  `format(args)`; arg values that are `ItemDefinition`/`ItemInstance` become `item_name()` (= `text(display_name)`).
+  Pseudolocalization on the main domain is respected.
+- **Loading:** lazily on first `text()`: every `*.csv` in `LANGUAGE_DIR` parsed with `FileAccess.get_csv_line()` into
+  one `Translation` per locale column (`_`/`?` columns skipped) and added to the `item_kit` domain. **Why not the
+  editor's CSV import:** it needs the import step, writes `.translation` files (gitignored), and the raw CSV isn't
+  exported; a `.import` with `importer="keep"` keeps the CSV a raw file that ships in exports (an exported `.pck` run
+  was checked by hand) and works headless with no import. The English `Translation` is stored as domain meta
+  `item_kit_english`, so a recompiled `ItemKitText` (statics reset) doesn't add it twice.
+  `add_language_file(path)` / `remove_language_file(path)` for extra CSVs (tests use them); added translations are
+  remembered per path in domain meta `item_kit_added`, and removal takes out only those.
+- **Reasons** may be a String (key or plain text) or `[key, {args}]` (rules, `accepts_placement`, `snap_spot`
+  answers' `reason`, `can_remove`). `ItemKitText.reason(v)` → `{reason (shown), reason_key, reason_args}`; non-String
+  non-Array = no reason (old "non-String = ok"). `ItemKit._kit_set_reason(spot, v)` writes all three; `valid` =
+  `reason_key` empty. Every spot from `spot_for` has `reason_key = ""`, `reason_args = {}`. `snap_spot_for` keeps an
+  answer's reason as is only when it has `reason_key`, a String `reason`, and `text([reason_key, reason_args]) ==
+  reason` (a `mount_point_spot` result the host didn't edit), else normalizes `reason` (a host may set its own key or
+  clear it; review on #28). `valid` still also needs the answer's own `valid` (as before #24). `removal_refusal()` (unchanged signature) = `removal_reason(item).reason`; the kit and carrier still
+  call `removal_refusal()` so overrides of it keep working.
+- **Kept signatures (4.8 override rule):** `removal_refusal -> String`, `ItemMountPoint.refusal -> String` (now
+  `ItemKitText.text(refusal_reason(item))`; new `refusal_reason -> Variant`; `mount_point_spot` keys the spot from
+  `refusal_reason` only if its text equals `refusal()`, so a subclass overriding `refusal()` alone still shows its
+  text), `PlacementMath.surface_name -> String` (translated; new `surface_key`), `ItemMountHost.accepts_placement ->
+  String` (returns the key `ITEM_KIT_REASON_USE_MOUNT_POINT`). Overrides of `-> String` methods can't return
+  `[key, args]`: return a key or `ItemKitText.text(key, args)`.
+
+## Bound-key prompts (#25)
+
+- **Templates** in the CSV name actions, not keys: `{Primary} to drop, hold to throw the {item}   |   {Place_mode}:
+  place it`. `ItemKitText.text()` = `lookup(key)` (the raw lookup, new public) → `format(args)` →
+  `ItemKitBindings.resolve()`: each `{name}` / `{hold:name}` left whose name is a kit verb (in
+  `ItemKitSettings.DEFAULT_BINDINGS`, mapped through `action(verb)`) or an InputMap action becomes
+  `binding_label(action, hold)`; unknown names stay as written; an arg of the same name wins (format runs first). A
+  capital first letter (`{Primary}`, `{Hold:primary}`; the name lowered to find the verb) capitalizes the label. With
+  the default bindings on keyboard/mouse the English is byte-identical to before (`i18n_check` ENGLISH unchanged;
+  mouse left = "click", capitalized "Click"). Label lookups use `ItemKitText.lookup()` (no resolve: no recursion).
+- **`ItemKitBindings`** (static): `last_device` (`Device.KEYBOARD_MOUSE`/`JOYPAD`), `last_joypad`, set by
+  `note_event(event)` (pad button; stick/trigger ≥ `AXIS_USE` 0.5; key; mouse button; mouse move ≥ 2 px). `track()`
+  adds `ItemKitInputTracker` (inner `InputTracker`, `_input`, PROCESS_MODE_ALWAYS) under the root **deferred**, once
+  (again if freed; never in the editor); `binding_label()` and the carrier's `_ready` call it. `binding_event(action)`:
+  first event of the last-used kind in the current InputMap, else the first of the other kind, else null.
+  `binding_label(action, hold)`: "" for no such action, `ITEM_KIT_INPUT_UNBOUND` for no binding; hold = the language's
+  `<label key>_HOLD` if it has one, else `ITEM_KIT_INPUT_HOLD` "hold {button}". Labels: keys → layout label of the
+  physical keycode (`DisplayServer.keyboard_get_label_from_physical`, **skipped on the headless display server**, which
+  errors "Not supported") else keycode else key_label; `OS.get_keycode_string()`; `ITEM_KIT_INPUT_KEY_<NAME>` if the
+  file has it (Space, Enter...); modifiers prefixed ("Ctrl+S", not translated). Mouse `ITEM_KIT_INPUT_MOUSE_<button>`.
+  Pads `ITEM_KIT_INPUT_<XBOX|PLAYSTATION>_<control>` else `ITEM_KIT_INPUT_PAD_<control>` (controls = JoyButton names,
+  axes `TRIGGER_LEFT/RIGHT`, `LEFT_STICK_UP`...). `pad_family()`: `pad_family_override`, else `detect_family(name,
+  guid, info)`: vendor id (`info.vendor_id`, else GUID chars 8-11 little-endian) 0x045e → xbox, 0x054c → playstation,
+  else name words, else generic. Glyphs: `binding_glyph(action)` = `glyph_provider.call(family, control, event)` if a
+  Texture2D, else `glyphs[family][control]`, pads falling back to `glyphs.generic`; `control_id(event)`.
+- The i18n scanner counts the prefix literals (`ITEM_KIT_INPUT_KEY_`, `_MOUSE_`, `_PAD_`, `_XBOX_`, `_PLAYSTATION_`) as
+  uses of every label key. Its every-key French loop resolves placeholders on both sides and accepts a label the same
+  in both files (Xbox "A").
+- Default pad buttons (`DEFAULT_JOYPAD_BINDINGS`, setting `input/joypad_defaults` true): added with the key only when
+  the kit adds the action, `device = -1`. **Buttons only**: a trigger's `InputEventJoypadMotion` reports
+  `is_action_pressed` on every motion event (no echo), so the carrier's press/hold logic would restart; a project
+  binding a trigger to primary hits that.
+- Limits: one last-used device for the whole game (not per split-screen player); family from the last-used pad.
+
 ## Settings (`item_kit/...`, all defaulted; read with `ItemKitSettings.value()`)
 
 `catalog/roots` `["res://items"]` · `visuals/builder_script` `""` · `physics/static_mask` 1 · `physics/item_layer` 4 ·
 `physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
 place_further, place_closer, place_grid, place_cancel, remove_mode}` = action **names** (`item_kit_*`; remove_mode
-also F) · `interaction/removal_hold_time` 0.75. Missing actions are added
+also F) · `input/joypad_defaults` true (added actions also get their pad button) · `interaction/removal_hold_time`
+0.75 · `placement/snap_enabled` true. Missing actions are added
 to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
 `DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
 
@@ -254,9 +374,26 @@ RigidBody3D via carrier input: no host unchanged and left behind, rule then host
 R/wheel/G, rides the body, host recorded/cleared), `ghost` (no owner/host unchanged, owner follows, host-locked on
 a moving rolled body, host not drawn falls through, two carriers two ghosts, hide one keeps the other,
 hide_ghost() hides owned ones, ghost() most recent, null ghost_owner() falls back, old-signature overrides compile),
+`ghost_visual` (host ghosts: no hook goes through `show_owned_ghost`, custom node tinted/inert (a ray on its layer
+misses it; the same node outside the kit is hit), cache per item/valid/host/snap, host > owner > world, null/parented
+answers fall back, carrier uses it),
+`mount_snap` (#22: ItemMountHost on a moving rolled RigidBody3D via carrier input: no host no snap, self-registers,
+snap + click mounts and rides, gaze finds it, occupied / wrong-tag red ghosts with reasons, empty roof mount the ray
+misses still snaps, rule refuses a snap, setting + carrier toggle off, removal frees the point and it remounts,
+`mount_item`, tag matching, unregisters on exit, a refused snap near the line of sight loses to a valid
+ground spot),
+`i18n` (literal scan + key coverage with planted-literal controls; English byte-identical samples of every prompt
+and reason path; `tests/i18n/item_kit_test.fr.csv` via `add_language_file` + locale fr translates every key and
+sample; `tests/i18n/project_test.csv` in the main domain: host key, `[key, args]` from rule/can_remove/snap_spot,
+display name as key; project override of a kit key wins; fr before the file / locale de stay English; the CSV is
+`keep`, not imported),
 `removal` (removal mode via `root.push_input`, F sent as a real key since place_mode/remove_mode share it; a game
 listener node added before the player checks primary is consumed; fixed/attached/host-mounted, refusals,
-cancels, authority, `tag_item_nodes`, mounted-group member), `portal_bridge`, `demo`.
+cancels, authority, `tag_item_nodes`, mounted-group member), `bindings` (#25: every carrier prompt on keyboard
+(byte-identical), Xbox, PlayStation, unknown pad (`pad_family_override`; no real pad headless) and French; labels of
+kit/game actions, wheel, right click, Ctrl+key, keycode-only, trigger/stick/unnamed button; rebinding, also through
+the carrier's own `_physics_process` + `prompt_changed`; device from `note_event` and from `root.push_input` via the
+tracker; families from names/GUIDs/vendor ids; glyphs), `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
 

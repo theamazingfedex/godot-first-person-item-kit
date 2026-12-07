@@ -17,14 +17,21 @@ static func surface_ok(def: ItemDefinition, n: Vector3) -> bool:
 	return absf(n.y) < 0.3
 
 
-## "the floor", "a wall" or "the ceiling": where an item goes, for prompts.
+## "the floor", "a wall" or "the ceiling": where an item goes, for prompts
+## (translated: ItemKitText, keys ITEM_KIT_SURFACE_<surface_key()>).
 static func surface_name(def: ItemDefinition) -> String:
+	return ItemKitText.text("ITEM_KIT_SURFACE_" + surface_key(def))
+
+
+## Where an item goes, as the end of a translation key: "FLOOR",
+## "FLOOR_OR_WALL", "WALL" or "CEILING".
+static func surface_key(def: ItemDefinition) -> String:
 	match def.attach:
 		Attach.FLOOR:
-			return "the floor or a wall" if def.also_on_walls else "the floor"
+			return "FLOOR_OR_WALL" if def.also_on_walls else "FLOOR"
 		Attach.CEILING:
-			return "the ceiling"
-	return "a wall"
+			return "CEILING"
+	return "WALL"
 
 
 ## Whether a FLOOR item that may also go on walls (also_on_walls) is turned

@@ -34,7 +34,8 @@ extends Resource
 ## against it.
 enum Attach { FLOOR, WALL, CEILING }
 
-## What the game calls it ("crate", "traffic cone").
+## What the game calls it ("crate", "traffic cone"). Shown through the
+## translations (ItemKitText.item_name()), so it may be a key ("ITEM_CRATE").
 @export var display_name := ""
 ## Its type: random ItemSpawners and the F3 spawn menu group items by it.
 @export var category: ItemCategory
@@ -176,7 +177,9 @@ func variant(p_values: Dictionary) -> ItemDefinition:
 
 
 ## What its traits say about this copy, for the HUD ("12 V, 250 Ah (50%)"),
-## or "" if nothing.
+## or "" if nothing. Traits' texts are joined by ITEM_KIT_DESCRIBE_SEPARATOR
+## ("; "); a trait's describe() should translate its own text (tr() or
+## ItemKitText.text()).
 func describe() -> String:
 	var vals := current_values()
 	var parts: PackedStringArray = []
@@ -186,7 +189,7 @@ func describe() -> String:
 		var text := t.describe(vals)
 		if not text.is_empty():
 			parts.append(text)
-	return "; ".join(parts)
+	return ItemKitText.text("ITEM_KIT_DESCRIBE_SEPARATOR").join(parts)
 
 
 ## The item's model: its scene, or the one its generator builds for this

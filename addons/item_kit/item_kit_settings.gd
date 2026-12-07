@@ -9,6 +9,7 @@ extends RefCounted
 ## an action with a default binding only when the project's input map has no
 ## action of that name, and only in the running game's InputMap: the
 ## project's own bindings always win, and project.godot is never written.
+## Prompts show the bound keys and buttons: binding_label().
 
 const PREFIX := "item_kit/"
 
@@ -30,6 +31,9 @@ static var DEFAULTS := {
 	"bridges/impossible_portals": true,
 	# How long primary is held on an item, in removal mode, to take it off (s).
 	"interaction/removal_hold_time": 0.75,
+	# Placement snaps items to placement hosts' points (ItemMountPoint) when
+	# the ghost comes near one. Each ItemCarrier can also turn it off.
+	"placement/snap_enabled": true,
 	# Action names of the verbs.
 	"input/interact": "item_kit_interact",
 	"input/primary": "item_kit_primary",
@@ -40,6 +44,8 @@ static var DEFAULTS := {
 	"input/place_grid": "item_kit_place_grid",
 	"input/place_cancel": "item_kit_place_cancel",
 	"input/remove_mode": "item_kit_remove_mode",
+	# Actions the kit adds also get a gamepad button (DEFAULT_JOYPAD_BINDINGS).
+	"input/joypad_defaults": true,
 }
 
 ## Default bindings of the default actions: a Key, or a MouseButton (as
@@ -56,6 +62,22 @@ const DEFAULT_BINDINGS := {
 	# F too: removal mode is only with an empty hand, placement mode only
 	# while carrying.
 	"input/remove_mode": KEY_F,
+}
+
+## Default gamepad buttons of the default actions, added with the keys above
+## when the setting input/joypad_defaults is on (Xbox / PlayStation names):
+## buttons only, so a press and a release are one event each, as with keys.
+const DEFAULT_JOYPAD_BINDINGS := {
+	"input/interact": JOY_BUTTON_X,  # X / Square
+	"input/primary": JOY_BUTTON_RIGHT_SHOULDER,  # RB / R1
+	"input/place_mode": JOY_BUTTON_Y,  # Y / Triangle
+	"input/place_rotate": JOY_BUTTON_LEFT_SHOULDER,  # LB / L1
+	"input/place_further": JOY_BUTTON_DPAD_UP,
+	"input/place_closer": JOY_BUTTON_DPAD_DOWN,
+	"input/place_grid": JOY_BUTTON_DPAD_RIGHT,
+	"input/place_cancel": JOY_BUTTON_B,  # B / Circle
+	# Y too, like F: removal mode with an empty hand, placement while carrying.
+	"input/remove_mode": JOY_BUTTON_Y,
 }
 
 
@@ -80,8 +102,28 @@ static func ensure_input_actions() -> PackedStringArray:
 			continue
 		InputMap.add_action(name)
 		InputMap.action_add_event(name, _event_for(DEFAULT_BINDINGS[key]))
+		if value("input/joypad_defaults") and DEFAULT_JOYPAD_BINDINGS.has(key):
+			var pad := InputEventJoypadButton.new()
+			pad.device = -1
+			pad.button_index = DEFAULT_JOYPAD_BINDINGS[key]
+			InputMap.action_add_event(name, pad)
 		added.append(name)
 	return added
+
+
+## What to press for `action` (an InputMap action name, the kit's or the
+## game's own, or a kit verb such as "interact"), as the kit's prompts show
+## it: the binding in the current InputMap for the device the player used
+## last ("E", "click", "RB", "Cross"...), in the current language; `hold`:
+## its held form ("hold click"). See ItemKitBindings.
+static func binding_label(action: StringName, hold := false) -> String:
+	return ItemKitBindings.binding_label(action, hold)
+
+
+## A glyph texture for `action`'s binding, if the game gave one
+## (ItemKitBindings.glyphs or glyph_provider), else null: show the text.
+static func binding_glyph(action: StringName) -> Texture2D:
+	return ItemKitBindings.binding_glyph(action)
 
 
 ## Shows every setting in the editor's Project Settings, with its default

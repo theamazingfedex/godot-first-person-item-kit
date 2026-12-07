@@ -45,6 +45,16 @@ static func build(def: ItemDefinition, look: Variant = NORMAL) -> Node3D:
 	root.name = def.display_name.to_pascal_case() if not def.display_name.is_empty() else "Item"
 	root.transform = Transform3D.IDENTITY
 	_strip(root)
+	apply_look(root, look)
+	return root
+
+
+## Draws everything under `root` (and `root`) in a look: GHOST / GHOST_BAD
+## get the translucent unshaded preview material and no shadow, HELD no
+## shadow, anything else is left as it is. The kit uses it on a placement
+## host's own ghost (ItemKit.show_spot_ghost()) so every preview is tinted
+## alike.
+static func apply_look(root: Node, look: Variant) -> void:
 	var kind := str(look)
 	if kind == String(GHOST) or kind == String(GHOST_BAD):
 		var m := _ghost_material(GHOST_BAD_COLOR if kind == String(GHOST_BAD) else GHOST_COLOR)
@@ -54,7 +64,44 @@ static func build(def: ItemDefinition, look: Variant = NORMAL) -> Node3D:
 	elif kind == String(HELD):
 		for g in _geometry(root):
 			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return root
+
+
+## Makes everything under `root` inert, so a node made for something else (a
+## placement host's attached form, see ItemKit.show_spot_ghost()) can be
+## drawn as a preview that nothing collides with: bodies and areas become
+## plain Node3Ds (their children kept in place), collision shapes and joints
+## go, CSG shapes stop colliding, grid maps and soft bodies collide with
+## nothing, ray and shape casts stop. `root` itself is left as it is: put a
+## body that is the top node under a plain Node3D first.
+static func make_inert(root: Node) -> void:
+	_strip(root)
+	var all: Array[Node] = []
+	var stack: Array[Node] = root.get_children()
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		all.append(n)
+		stack.append_array(n.get_children())
+	var joints: Array[Node] = []
+	for n in all:
+		if n is Joint3D:
+			joints.append(n)
+		elif n is CSGShape3D:
+			(n as CSGShape3D).use_collision = false
+		elif n is GridMap:
+			(n as GridMap).collision_layer = 0
+			(n as GridMap).collision_mask = 0
+		elif n is SoftBody3D:
+			(n as SoftBody3D).collision_layer = 0
+			(n as SoftBody3D).collision_mask = 0
+		elif n is RayCast3D:
+			(n as RayCast3D).enabled = false
+		elif n is ShapeCast3D:
+			(n as ShapeCast3D).enabled = false
+	# Last: a joint's children go with it.
+	for j in joints:
+		if is_instance_valid(j) and j.get_parent() != null:
+			j.get_parent().remove_child(j)
+			j.free()
 
 
 ## Forgets the cached builder and materials (tests; after changing settings).
