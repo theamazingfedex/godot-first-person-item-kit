@@ -135,21 +135,27 @@ static func read_language_file(path: String) -> Array[Translation]:
 static func add_language_file(path: String) -> bool:
 	_ensure_loaded()
 	var ts := read_language_file(path)
+	var d := domain()
+	var added: Dictionary = d.get_meta(&"item_kit_added", {})
 	for t in ts:
-		domain().add_translation(t)
+		d.add_translation(t)
+		if not added.has(path):
+			added[path] = []
+		(added[path] as Array).append(t)
+	d.set_meta(&"item_kit_added", added)
 	return not ts.is_empty()
 
 
-## Removes the translations a language file added (add_language_file()),
-## by locale; the kit's English stays. For tests and language switchers.
+## Removes exactly the translations add_language_file(`path`) added (every
+## time it was called with that path); other files' translations of the
+## same locales, and the kit's own, stay. For tests and language switchers.
 static func remove_language_file(path: String) -> void:
 	var d := domain()
-	var locales := {}
-	for t in read_language_file(path):
-		locales[t.locale] = true
-	for t in d.get_translations():
-		if t != _english and locales.has(t.locale):
-			d.remove_translation(t)
+	var added: Dictionary = d.get_meta(&"item_kit_added", {})
+	for t: Translation in added.get(path, []):
+		d.remove_translation(t)
+	added.erase(path)
+	d.set_meta(&"item_kit_added", added)
 
 
 static func _ensure_loaded() -> void:

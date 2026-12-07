@@ -257,7 +257,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   exported; a `.import` with `importer="keep"` keeps the CSV a raw file that ships in exports (an exported `.pck` run
   was checked by hand) and works headless with no import. The English `Translation` is stored as domain meta
   `item_kit_english`, so a recompiled `ItemKitText` (statics reset) doesn't add it twice.
-  `add_language_file(path)` / `remove_language_file(path)` for extra CSVs (tests use them).
+  `add_language_file(path)` / `remove_language_file(path)` for extra CSVs (tests use them); added translations are
+  remembered per path in domain meta `item_kit_added`, and removal takes out only those.
 - **Reasons** may be a String (key or plain text) or `[key, {args}]` (rules, `accepts_placement`, `snap_spot`
   answers' `reason`, `can_remove`). `ItemKitText.reason(v)` → `{reason (shown), reason_key, reason_args}`; non-String
   non-Array = no reason (old "non-String = ok"). `ItemKit._kit_set_reason(spot, v)` writes all three; `valid` =

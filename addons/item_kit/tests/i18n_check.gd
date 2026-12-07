@@ -521,6 +521,21 @@ func _check_french() -> void:
 	expect(untranslated.is_empty(), "every kit key has its French text (%s)" % [untranslated])
 	expect(ItemKitText.text("plain text reason") == "plain text reason", "negative control: plain text passes through")
 	expect(ItemKitText.text("ITEM_KIT_NOT_A_KEY") == "ITEM_KIT_NOT_A_KEY", "negative control: an unknown key shows as is")
+	# remove_language_file() removes only what that file added: a second fr
+	# file comes and goes, the first stays.
+	var other := "user://item_kit_i18n_check_other.fr.csv"
+	var f := FileAccess.open(other, FileAccess.WRITE)
+	f.store_string("keys,fr
+TEST_OTHER_FILE,autre fichier
+")
+	f.close()
+	expect(ItemKitText.add_language_file(other) and ItemKitText.text("TEST_OTHER_FILE") == "autre fichier",
+		"a second fr file adds its key")
+	ItemKitText.remove_language_file(other)
+	expect(ItemKitText.text("TEST_OTHER_FILE") == "TEST_OTHER_FILE",
+		"negative control: removed, its key is gone (%s)" % ItemKitText.text("TEST_OTHER_FILE"))
+	_compare(_samples(), FRENCH, "removing another fr file keeps this one's French:")
+	DirAccess.remove_absolute(other)
 	TranslationServer.set_locale("de")
 	_compare(_samples(), ENGLISH, "negative control: a locale nobody has falls back to English:")
 	TranslationServer.set_locale("en")
@@ -646,6 +661,9 @@ func _finish() -> void:
 	for t in _project:
 		TranslationServer.remove_translation(t)
 	ItemKitText.remove_language_file(FR_FILE)
+	TranslationServer.set_locale("fr")
+	expect(ItemKitText.text("ITEM_KIT_REASON_BLOCKED") == "Something is in the way",
+		"the fr file removed: back to the kit's English")
 	TranslationServer.set_locale("en")
 	ItemVisualsDefault.clear_cache()
 	print("RESULT: ", "PASS" if bad == 0 else "FAIL (%d problems)" % bad)
