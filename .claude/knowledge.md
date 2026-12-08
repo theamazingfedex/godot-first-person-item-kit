@@ -33,7 +33,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   placement below; default omitted from `.tres`, so old files load as INHERIT), `stackable` (false), `stack_axis`
   (`Vector3.UP`, item-local; `stack_direction()` normalizes, zero → UP), `stack_tags: Array[StringName]` (#34: what
   may stack ON it; an entry matches the held def's `id` or one of its `tags`; **empty = nothing**; same-kind stacks
-  list their own id). `takes_on_stack(other)` = both stackable and a match. Defaults omitted from `.tres`.
+  list their own id). `takes_on_stack(other)` = both stackable and a match. `close_gap_on_removal` (#40, false). Defaults omitted from `.tres`.
   `tags`: flat, case-sensitive labels for other add-ons to match items by without depending on trait scripts
   (godot-modular-vehicles mount points read them duck-typed); `has_tag(tag)`, `has_any_tag(tags)` (false for an empty
   list); `ItemInstance.has_tag(tag)` delegates (false with no definition). Default empty, so old `.tres` load unchanged.
@@ -178,6 +178,21 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     asks `root.host.can_remove(item)` if the method exists, about the aimed member). `take_off(item, hand) -> bool`:
     MOUNTED → `root.host.remove_item(item)` if it exists (false → stays), then `pick_up()` (FIXED/ATTACHED: the
     normal detach + pick-up with what's on it). Both host methods optional (no method = allowed / kit just takes it).
+    **Stack gap (#40):** for a non-MOUNTED group `take_off` calls `close_stack_gap(item)` before `pick_up`; MOUNTED →
+    never automatic (the host decides; `ItemMountHost.remove_item` calls it). `is_stack_member(item)` (static): parent's
+    def `takes_on_stack(item def)`, axes dot ≥ `_STACK_ALIGNED` 0.999, `rel.origin` within `_STACK_SLACK` 1 cm of
+    `stack_face(lower, top) - rel.basis * stack_face(upper, bottom)` (geometric, no stored flag: survives saves/hosts).
+    `stack_gap_items(item)` (overridable) = stack members on it + (def `close_gap_on_removal`) children whose
+    `rel.origin` along its axis is within `_STACK_PROBE` of its top face. `closed_gap_transform(def, removed_t,
+    above_t)` (static) = `removed_t * T(stack_face(bottom) - stack_face(top)) * removed_t⁻¹ * above_t`.
+    `close_stack_gap`: attached item → children re-parented to its parent, `rel = item.rel * shift * c.rel`, one
+    `_kit_rebuild`; root → each becomes its own group (FIXED/LOOSE built at the shifted transform with the root's
+    velocity; MOUNTED: state + host set, no nodes, host draws); HELD → nothing. `ItemMountHost.remove_item(root)`:
+    `_release` first (else `point.refusal` names the root as occupant), then if exactly one item stays and the point
+    takes it (or free_placement: all) `close_stack_gap` + `_build` it at the point. Loose stacks: no bookkeeping (user
+    decision); `_kit_clear` calls `_kit_wake_around(body)` (box from body meta `item_kit_bounds`, set in `_kit_build`,
+    grown `_WAKE_MARGIN` 3 cm, item layer) because **Jolt doesn't wake sleeping bodies when what they rest on is freed**:
+    without it a loose tyre above a taken one hangs in the air.
     `_kit_rebuild` of a MOUNTED root (detaching a member) builds no nodes, keeps `host`. Static
     `tag_item_nodes(node, item)` sets meta `item` on node + all descendants so `item_from_hit` finds host-built
     nodes; never tag the host's own body.
@@ -459,7 +474,9 @@ placement ray must reach the floor),
 on a loose rack (tag match) settles 90 frames, E takes the top; LOOSE-placement on FIXED = own body; ItemMountHost
 mounted tyre stack (attach, climb, take_off top); RefCounted host returning `stack_spot()` turned by `hit.turn`;
 negatives: non-stackable held/target, id-list vs other id, empty tags, snap_off, pinned, loose on its side (fixed on
-its side still stacks), blocked, rule vetoes, mounted crate), `portal_bridge`, `stack_portal_check` (#34 through IP,
+its side still stacks), blocked, rule vetoes, mounted crate), `portal_bridge`, `stack_gap_check` (#40: fixed column of 4 via removal-mode input, top/bottom/mixed heights/loose group, opt-in vs
+non-stack, loose column E + falls into the gap (woken), ItemMountHost middle/bottom, own hosts with/without
+`close_stack_gap`, negatives), `stack_portal_check` (#34 through IP,
 passes doing nothing without IP: pairs A at x 0 → B at x 50, 30 m apart, B straight/half-/quarter-turned/tilted;
 carrier aims via `camera.look_at(through_map(A)⁻¹ * far point)`, `place_distance`/`reach` 4; fixed column of 3 + R,
 loose column of 3 settles, LOOSE-placement onto FIXED, targets 3 cm from / straddling the exit plane, a rack
