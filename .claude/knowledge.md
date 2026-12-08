@@ -447,8 +447,9 @@ its side still stacks), blocked, rule vetoes, mounted crate), `portal_bridge`, `
 passes doing nothing without IP: pairs A at x 0 → B at x 50, 30 m apart, B straight/half-/quarter-turned/tilted;
 carrier aims via `camera.look_at(through_map(A)⁻¹ * far point)`, `place_distance`/`reach` 4; fixed column of 3 + R,
 loose column of 3 settles, LOOSE-placement onto FIXED, targets 3 cm from / straddling the exit plane, a rack
-straddling the entrance aimed at from the exit side (hits its stand-in's cut face at A's plane: a knife edge, the
-proxy of a two-way pair is in the portal space and `ItemPortalPassage` has no `extra_hit()`), E/removal through the
+straddling a **one-way** entrance (P7) aimed at from the exit side (the proxy is in the world, hit where aimed;
+through a two-way pair it's in the portal space, world rays miss it and `ItemPortalPassage` has no `extra_hit()`:
+#38, deliberately not checked), E/removal through the
 portal, loose stacked tyres pushed/falling through A come out of B; the carrier keeps `_turn` across placements, so
 expected spots include it; never spawn bodies into the player's capsule, it flings them), `demo`.
 
