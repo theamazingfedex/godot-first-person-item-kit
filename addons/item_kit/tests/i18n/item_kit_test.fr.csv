@@ -6,9 +6,12 @@ ITEM_KIT_PROMPT_MOUNT,{Primary} : monter {item} ici
 ITEM_KIT_PROMPT_STACK,{Primary} : empiler {item} sur {target}   |   {Place_rotate} : tourner
 ITEM_KIT_PROMPT_STACK_SET_DOWN,{Primary} : déposer {item} sur {target}   |   {Place_rotate} : tourner
 ITEM_KIT_PROMPT_PICK_UP,{Interact} : ramasser {item}
+ITEM_KIT_PROMPT_PICK_UP_PRIMARY,{Primary} : ramasser {item}
+ITEM_KIT_PROMPT_PICK_UP_EITHER,{Primary} ou {interact} : ramasser {item}
 ITEM_KIT_PROMPT_REMOVAL_HINT,"{Remove_mode}, puis {hold:primary} : retirer {item}"
 ITEM_KIT_PROMPT_REMOVAL_MODE,Mode retrait : {hold:primary} sur un objet pour le retirer   |   {Remove_mode} : terminé
 ITEM_KIT_PROMPT_REMOVAL_PICK_UP,{Interact} : ramasser {item}   |   {Remove_mode} : quitter le mode retrait
+ITEM_KIT_PROMPT_REMOVAL_LOOSE,"{Remove_mode} : quitter le mode retrait, puis {primary} : ramasser {item}"
 ITEM_KIT_PROMPT_REMOVAL_TAKE,{Hold:primary} pour retirer {item}   |   {Remove_mode} : terminé
 ITEM_KIT_REASON_SURFACE_FLOOR,Ça va au sol
 ITEM_KIT_REASON_SURFACE_FLOOR_OR_WALL,Ça va au sol ou au mur

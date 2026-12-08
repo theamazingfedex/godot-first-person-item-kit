@@ -6,9 +6,12 @@ ITEM_KIT_PROMPT_MOUNT,{Primary} to mount the {item} here
 ITEM_KIT_PROMPT_STACK,{Primary} to stack the {item} on the {target}   |   {Place_rotate}: turn
 ITEM_KIT_PROMPT_STACK_SET_DOWN,{Primary} to set the {item} down on the {target}   |   {Place_rotate}: turn
 ITEM_KIT_PROMPT_PICK_UP,{Interact}: pick up the {item}
+ITEM_KIT_PROMPT_PICK_UP_PRIMARY,{Primary} to pick up the {item}
+ITEM_KIT_PROMPT_PICK_UP_EITHER,{Primary} or {interact} to pick up the {item}
 ITEM_KIT_PROMPT_REMOVAL_HINT,"{Remove_mode}, then {hold:primary}: take the {item} off"
 ITEM_KIT_PROMPT_REMOVAL_MODE,Removal mode: {hold:primary} on something to take it off   |   {Remove_mode}: done
 ITEM_KIT_PROMPT_REMOVAL_PICK_UP,{Interact}: pick up the {item}   |   {Remove_mode}: leave removal mode
+ITEM_KIT_PROMPT_REMOVAL_LOOSE,"{Remove_mode}: leave removal mode, then {primary} to pick up the {item}"
 ITEM_KIT_PROMPT_REMOVAL_TAKE,{Hold:primary} to take the {item} off   |   {Remove_mode}: done
 ITEM_KIT_REASON_SURFACE_FLOOR,It goes on the floor
 ITEM_KIT_REASON_SURFACE_FLOOR_OR_WALL,It goes on the floor or a wall

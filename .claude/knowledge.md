@@ -33,7 +33,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   placement below; default omitted from `.tres`, so old files load as INHERIT), `stackable` (false), `stack_axis`
   (`Vector3.UP`, item-local; `stack_direction()` normalizes, zero → UP), `stack_tags: Array[StringName]` (#34: what
   may stack ON it; an entry matches the held def's `id` or one of its `tags`; **empty = nothing**; same-kind stacks
-  list their own id). `takes_on_stack(other)` = both stackable and a match. Defaults omitted from `.tres`.
+  list their own id). `takes_on_stack(other)` = both stackable and a match. `close_gap_on_removal` (#40, false). Defaults omitted from `.tres`.
   `tags`: flat, case-sensitive labels for other add-ons to match items by without depending on trait scripts
   (godot-modular-vehicles mount points read them duck-typed); `has_tag(tag)`, `has_any_tag(tags)` (false for an empty
   list); `ItemInstance.has_tag(tag)` delegates (false with no definition). Default empty, so old `.tres` load unchanged.
@@ -178,6 +178,21 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     asks `root.host.can_remove(item)` if the method exists, about the aimed member). `take_off(item, hand) -> bool`:
     MOUNTED → `root.host.remove_item(item)` if it exists (false → stays), then `pick_up()` (FIXED/ATTACHED: the
     normal detach + pick-up with what's on it). Both host methods optional (no method = allowed / kit just takes it).
+    **Stack gap (#40):** for a non-MOUNTED group `take_off` calls `close_stack_gap(item)` before `pick_up`; MOUNTED →
+    never automatic (the host decides; `ItemMountHost.remove_item` calls it). `is_stack_member(item)` (static): parent's
+    def `takes_on_stack(item def)`, axes dot ≥ `_STACK_ALIGNED` 0.999, `rel.origin` within `_STACK_SLACK` 1 cm of
+    `stack_face(lower, top) - rel.basis * stack_face(upper, bottom)` (geometric, no stored flag: survives saves/hosts).
+    `stack_gap_items(item)` (overridable) = stack members on it + (def `close_gap_on_removal`) children whose
+    `rel.origin` along its axis is within `_STACK_PROBE` of its top face. `closed_gap_transform(def, removed_t,
+    above_t)` (static) = `removed_t * T(stack_face(bottom) - stack_face(top)) * removed_t⁻¹ * above_t`.
+    `close_stack_gap`: attached item → children re-parented to its parent, `rel = item.rel * shift * c.rel`, one
+    `_kit_rebuild`; root → each becomes its own group (FIXED/LOOSE built at the shifted transform with the root's
+    velocity; MOUNTED: state + host set, no nodes, host draws); HELD → nothing. `ItemMountHost.remove_item(root)`:
+    `_release` first (else `point.refusal` names the root as occupant), then if exactly one item stays and the point
+    takes it (or free_placement: all) `close_stack_gap` + `_build` it at the point. Loose stacks: no bookkeeping (user
+    decision); `_kit_clear` calls `_kit_wake_around(body)` (box from body meta `item_kit_bounds`, set in `_kit_build`,
+    grown `_WAKE_MARGIN` 3 cm, item layer) because **Jolt doesn't wake sleeping bodies when what they rest on is freed**:
+    without it a loose tyre above a taken one hangs in the air.
     `_kit_rebuild` of a MOUNTED root (detaching a member) builds no nodes, keeps `host`. Static
     `tag_item_nodes(node, item)` sets meta `item` on node + all descendants so `item_from_hit` finds host-built
     nodes; never tag the host's own body.
@@ -260,7 +275,18 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   `_update_spot` uses `ItemRay.trace` (same hit as `cast`), adds `ray_from` (= `trace.through * eye`) and, toggle
   off, `snap_off` to the hit; on a miss it asks `kit.snap_spot_for(held, {position = trace.end, space, through,
   ray_from})` (an empty mount in mid-air), else no spot as before. Snapped valid prompt: "Click to mount the X here". Input: interact (E) pick up LOOSE / drop; primary (LMB) click = drop,
-  hold > `throw_hold_time` then release = charged throw; place_mode (F); place_rotate (R, quarter turn);
+  hold > `throw_hold_time` then release = charged throw; **pick-up verb (#39)**: `pick_up_with` export
+  (`@export_enum` String "inherit"/""/"interact"/"primary"/"both") else setting `interaction/pick_up_with`;
+  `pick_up_mode()` normalizes (strip, lower, unknown → "interact"); `pick_up_action()` = primary action for
+  primary/both, else interact. In `_unhandled_input`: mode "primary" skips the interact branch entirely (E neither
+  picks up nor drops, never `set_input_as_handled`); in the primary-press branch, after placing / held, an empty hand
+  with mode ≠ interact calls `pick_up_aimed()`; on success `_pick_up_press = true`, `_primary_down = false`, event
+  handled. While `_pick_up_press`, non-press primary events (its release, key echo) are consumed first in the chain and
+  the release clears it; any new primary press clears it first (a lost release can't eat a click). A click that picks
+  nothing up stays unhandled (the game's doors). Removal branch sits before the pick-up branch, so removal mode keeps
+  primary. Prompts: `_pick_up_prompt_key()` → `ITEM_KIT_PROMPT_PICK_UP` / `_PICK_UP_PRIMARY` / `_PICK_UP_EITHER`;
+  removal mode on a loose item: `_REMOVAL_PICK_UP` (E), or `_REMOVAL_LOOSE` in "primary" mode. Kept in the
+  carrier's input/prompt layer only (no kit change); place_mode (F); place_rotate (R, quarter turn);
   place_further/closer (wheel); place_grid (G); place_cancel (RMB, also leaves removal mode). remove_mode (F too:
   checked first with `held == null`, so F while holding stays place_mode): removal mode `removing`; while on (or while
   the press that started a hold is down, `_removal_press`) primary press/release go to the removal hold and are
@@ -356,7 +382,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 `physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
 place_further, place_closer, place_grid, place_cancel, remove_mode}` = action **names** (`item_kit_*`; remove_mode
 also F) · `input/joypad_defaults` true (added actions also get their pad button) · `interaction/removal_hold_time`
-0.75 · `placement/snap_enabled` true · `placement/world_state` `"FIXED"` (String, editor enum hint `FIXED,LOOSE`). Missing actions are added
+0.75 · `interaction/pick_up_with` `"interact"` (String, enum hint `interact,primary,both`) · `placement/snap_enabled` true · `placement/world_state` `"FIXED"` (String, editor enum hint `FIXED,LOOSE`). Missing actions are added
 to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
 `DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
 
@@ -439,11 +465,18 @@ tracker; families from names/GUIDs/vendor ids; glyphs), `loose_placement` (#32, 
 project-default LOOSE floor placement at the ghost's transform then E; wall/ceiling pinned 3 s incl. a thrown crate, E,
 dropped falls; LOOSE on a fixed shelf = own body; FIXED default/definition unchanged; on loose/pinned refused;
 `set_pinned`, kept by `move_to_space`/group rebuild, cleared by `drop`; host still takes a LOOSE item),
+`pick_up_with_check` (#39, coroutine with `await physics_frame`, input via `root.push_input` + a `_Listener` for
+interact/primary: default E vs click; "primary" (setting) and "both" (override) full click cycle, pick-up press and
+release consumed, held release past throw_hold_time no drop/throw, drop/throw/place, loose group, removal mode keeps
+primary, override vs setting, unknown → interact, authority; aim at clear floor before place_mode: the 2.5 m
+placement ray must reach the floor),
 `stack_check` (#34: carrier fixed column of 3 off-centre aim, climb from the bottom, R turn, ghost at spot; loose stack
 on a loose rack (tag match) settles 90 frames, E takes the top; LOOSE-placement on FIXED = own body; ItemMountHost
 mounted tyre stack (attach, climb, take_off top); RefCounted host returning `stack_spot()` turned by `hit.turn`;
 negatives: non-stackable held/target, id-list vs other id, empty tags, snap_off, pinned, loose on its side (fixed on
-its side still stacks), blocked, rule vetoes, mounted crate), `portal_bridge`, `stack_portal_check` (#34 through IP,
+its side still stacks), blocked, rule vetoes, mounted crate), `portal_bridge`, `stack_gap_check` (#40: fixed column of 4 via removal-mode input, top/bottom/mixed heights/loose group, opt-in vs
+non-stack, loose column middle via E / primary click (`pick_up_with` primary, both) + falls into the gap (woken), ItemMountHost middle/bottom, own hosts with/without
+`close_stack_gap`, negatives), `stack_portal_check` (#34 through IP,
 passes doing nothing without IP: pairs A at x 0 → B at x 50, 30 m apart, B straight/half-/quarter-turned/tilted;
 carrier aims via `camera.look_at(through_map(A)⁻¹ * far point)`, `place_distance`/`reach` 4; fixed column of 3 + R,
 loose column of 3 settles, LOOSE-placement onto FIXED, targets 3 cm from / straddling the exit plane, a rack
