@@ -3,6 +3,8 @@ ITEM_KIT_PROMPT_DROP_OR_THROW,"{Primary} to drop, hold to throw the {item}   |  
 ITEM_KIT_PROMPT_PLACE,{Primary} to place the {item}   |   {Place_rotate}: turn   |   {Place_grid}: grid
 ITEM_KIT_PROMPT_SET_DOWN,{Primary} to set the {item} down   |   {Place_rotate}: turn   |   {Place_grid}: grid
 ITEM_KIT_PROMPT_MOUNT,{Primary} to mount the {item} here
+ITEM_KIT_PROMPT_STACK,{Primary} to stack the {item} on the {target}   |   {Place_rotate}: turn
+ITEM_KIT_PROMPT_STACK_SET_DOWN,{Primary} to set the {item} down on the {target}   |   {Place_rotate}: turn
 ITEM_KIT_PROMPT_PICK_UP,{Interact}: pick up the {item}
 ITEM_KIT_PROMPT_REMOVAL_HINT,"{Remove_mode}, then {hold:primary}: take the {item} off"
 ITEM_KIT_PROMPT_REMOVAL_MODE,Removal mode: {hold:primary} on something to take it off   |   {Remove_mode}: done
