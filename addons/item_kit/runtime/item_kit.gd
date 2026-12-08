@@ -501,6 +501,13 @@ func removal_reason(item: ItemInstance) -> Dictionary:
 ## one is first handed back by its owner, `host.remove_item(item) -> bool`
 ## if it has it (false: it stays mounted), then picked up. True if the item
 ## is now in `hand`.
+## Out of the middle of a stack (#40): items stacked on it
+## (is_stack_member()) stay, settling down into its place (close_stack_gap()),
+## so only it, and what's on it that isn't stacked, comes off. Its
+## definition's close_gap_on_removal leaves anything resting on its top
+## face too. For a MOUNTED group the host decides: the kit closes no gap
+## there (a host calls close_stack_gap() from remove_item(), as
+## ItemMountHost does).
 func take_off(item: ItemInstance, hand: Node3D) -> bool:
 	if item == null or hand == null or not removal_refusal(item).is_empty():
 		return false
@@ -512,8 +519,107 @@ func take_off(item: ItemInstance, hand: Node3D) -> bool:
 	if item not in items:
 		return false
 	if not (item.state == State.HELD and item.carrier == hand):
+		if root_of(item).state != State.MOUNTED:
+			close_stack_gap(item)
 		pick_up(item, hand)
 	return item.state == State.HELD and item.carrier == hand
+
+
+## Whether `item` is stacked on the item it's attached to: both stackable,
+## that one's stack_tags take it, its stack axis lined up with the lower
+## one's, and its bottom face's middle on the lower one's top face's middle
+## (where stack_spot() puts it, any turn about the axis). An item placed
+## off-centre, or not stackable, is just resting there.
+static func is_stack_member(item: ItemInstance) -> bool:
+	if item == null or item.parent == null:
+		return false
+	var lower := item.parent.definition
+	var upper := item.definition
+	if lower == null or upper == null or not lower.takes_on_stack(upper):
+		return false
+	var rel := item.rel
+	if (rel.basis * upper.stack_direction()).normalized().dot(lower.stack_direction()) < _STACK_ALIGNED:
+		return false
+	var want := _PlacementMath.stack_face(lower, true) - rel.basis * _PlacementMath.stack_face(upper, false)
+	return rel.origin.distance_to(want) <= _STACK_SLACK
+
+
+## The items attached to `item` that stay behind when it's taken out of a
+## stack (take_off(), close_stack_gap()): those stacked on it
+## (is_stack_member()), plus, if its definition's close_gap_on_removal is
+## on, any resting on its top face (their origin, the middle of the face
+## they rest by, within 2 cm of it along its stack axis). The rest come off
+## with it. Override to choose otherwise.
+func stack_gap_items(item: ItemInstance) -> Array[ItemInstance]:
+	var out: Array[ItemInstance] = []
+	if item == null or item.definition == null:
+		return out
+	var def := item.definition
+	var a := def.stack_direction()
+	var top := _PlacementMath.stack_face(def, true).dot(a)
+	for c: ItemInstance in item.children:
+		if is_stack_member(c) or (def.close_gap_on_removal and absf(c.rel.origin.dot(a) - top) <= _STACK_PROBE):
+			out.append(c)
+	return out
+
+
+## Where something at `above_t` ends up once an item of kind `removed` at
+## `removed_t` (both in the same coordinates) is pulled out from under it:
+## moved down along the removed item's stack axis by its height there (its
+## top face's middle to its bottom face's middle), so what was on the
+## removed item's top face is on the face it rested by. The gap-closing
+## maths of close_stack_gap(), for a host keeping its own stacks.
+static func closed_gap_transform(removed: ItemDefinition, removed_t: Transform3D, above_t: Transform3D) -> Transform3D:
+	if removed == null:
+		return above_t
+	var drop := _PlacementMath.stack_face(removed, false) - _PlacementMath.stack_face(removed, true)
+	return removed_t * Transform3D(Basis.IDENTITY, drop) * removed_t.affine_inverse() * above_t
+
+
+## Takes `item` out from under what stays (stack_gap_items()), leaving it
+## where it is with the rest: those items (with what's on them) move down
+## into its place (closed_gap_transform()), in order and centred, and are
+## attached to what it was attached to; the group is rebuilt. For a group
+## root, each becomes a group of its own in the root's state and space
+## there; under a MOUNTED root, a MOUNTED root with the same host and no
+## nodes (the host draws it; work out where with closed_gap_transform()
+## from stack_gap_items() first). Nothing for a held item. Returns the items
+## that moved. take_off() calls it; a host calls it from remove_item().
+func close_stack_gap(item: ItemInstance) -> Array[ItemInstance]:
+	var moved := stack_gap_items(item)
+	if moved.is_empty():
+		return moved
+	var root := root_of(item)
+	if item.state == State.HELD or root.state == State.HELD:
+		moved.clear()
+		return moved
+	var root_t := _kit_root_transform(root)
+	for c in moved:
+		item.children.erase(c)
+	if item.parent != null:
+		for c in moved:
+			c.rel = closed_gap_transform(item.definition, item.rel, item.rel * c.rel)
+			c.parent = item.parent
+			item.parent.children.append(c)
+		_kit_rebuild(root, root_t)
+		return moved
+	var lin := Vector3.ZERO
+	var ang := Vector3.ZERO
+	if root.body is RigidBody3D:
+		lin = (root.body as RigidBody3D).linear_velocity
+		ang = (root.body as RigidBody3D).angular_velocity
+	for c in moved:
+		var t := closed_gap_transform(item.definition, root_t, root_t * c.rel)
+		c.parent = null
+		c.rel = Transform3D.IDENTITY
+		if root.state == State.MOUNTED:
+			forget_group(c)
+			_set_group_state(c, State.MOUNTED, root.space)
+			c.host = root.host
+		else:
+			_kit_build(c, root.state, root.space, t, lin, ang)
+	_kit_rebuild(root, root_t)
+	return moved
 
 
 ## Moves a loose or fixed group to another space (a passage handing it
@@ -716,6 +822,14 @@ func stack_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
 const _STACK_MAX_CLIMB := 64
 # How far past an item's top face stack_spot() looks for the next one (m).
 const _STACK_PROBE := 0.02
+# How far a stacked item's bottom face's middle may be off the lower one's
+# top face's middle and still count as stacked (is_stack_member(), m).
+const _STACK_SLACK := 0.01
+# How lined up (dot) stack axes must be to count as stacked.
+const _STACK_ALIGNED := 0.999
+# How far around a freed body _kit_wake_around() wakes loose bodies (m).
+const _WAKE_MARGIN := 0.03
+const _BOUNDS_META := &"item_kit_bounds"
 
 
 # The stack spot spot_for() offers in the world (not on a host's item): {}
@@ -1509,6 +1623,7 @@ func _kit_build(root: ItemInstance, state: State, space: ItemSpace, t: Transform
 	body.collision_layer = space.item_layer
 	body.collision_mask = space.static_mask | space.item_layer if state == State.LOOSE else 0
 	body.transform = t
+	body.set_meta(_BOUNDS_META, _kit_group_box(root))
 	root.body = body
 	space.body_parent.add_child(body)
 	root.visual = build_group_visual(root, ItemVisualsDefault.NORMAL)
@@ -1535,8 +1650,45 @@ static func _kit_pin_body(body: RigidBody3D, on: bool) -> void:
 
 func _kit_clear(root: ItemInstance) -> void:
 	if root.body != null and is_instance_valid(root.body):
+		_kit_wake_around(root.body)
 		root.body.queue_free()
 	if root.visual != null and is_instance_valid(root.visual) and root.visual.get_parent() != root.body:
 		root.visual.queue_free()
 	root.body = null
 	root.visual = null
+
+
+# A group's box (its members' corners), in the root's frame.
+static func _kit_group_box(root: ItemInstance) -> AABB:
+	var box := AABB()
+	var first := true
+	for entry in members(root):
+		for c in (entry[0] as ItemInstance).definition.corners():
+			var p: Vector3 = entry[1] * c
+			box = AABB(p, Vector3.ZERO) if first else box.expand(p)
+			first = false
+	return box
+
+
+# Wakes the sleeping loose bodies touching a body the kit is about to free
+# (#40): one resting on it would otherwise hang in the air (Jolt doesn't
+# wake bodies when what they rest on goes). Its box (from _kit_build), grown
+# by _WAKE_MARGIN, against the item layer.
+func _kit_wake_around(body: CollisionObject3D) -> void:
+	if not body.has_meta(_BOUNDS_META) or not body.is_inside_tree():
+		return
+	var state := body_space_state(body)
+	if state == null:
+		return
+	var box: AABB = (body.get_meta(_BOUNDS_META) as AABB).grow(_WAKE_MARGIN)
+	var shape := BoxShape3D.new()
+	shape.size = box.size
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.transform = body.global_transform * Transform3D(Basis.IDENTITY, box.get_center())
+	q.collision_mask = body.collision_layer
+	q.exclude = body_rids(body)
+	for r in state.intersect_shape(q, 32):
+		var other: Object = r.get("collider")
+		if other is RigidBody3D and other != body and not (other as RigidBody3D).freeze:
+			(other as RigidBody3D).sleeping = false

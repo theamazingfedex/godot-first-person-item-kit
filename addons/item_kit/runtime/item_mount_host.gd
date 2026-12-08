@@ -96,8 +96,9 @@ func accepts_placement(_item: ItemInstance, _hit: Dictionary) -> String:
 ## isn't one of its own or won't take it.
 ## A stack spot (`spot.stack`, from ItemKit.stack_spot()) on an item mounted
 ## here attaches the item to it: it becomes a member of that mounted group
-## (drawn with it; taking the lower one off takes what's on it, as with
-## fixed stacks in the world).
+## (drawn with it; taken out of the middle, what's stacked on the lower one
+## stays and settles into its place, as with fixed stacks in the world: see
+## remove_item()).
 func place_item(item: ItemInstance, spot: Dictionary) -> bool:
 	var on: Variant = spot.get("stack")
 	if on is ItemInstance:
@@ -132,16 +133,34 @@ func can_remove(_item: ItemInstance) -> String:
 
 ## Removal: lets go of the item (frees what was built for it and its point).
 ## A member of a mounted group comes off alone: the rest is drawn again.
+## Out of the middle of a stack, what's stacked on it stays and settles into
+## its place (ItemKit.close_stack_gap()). The bottom of a stack on a point
+## hands the point to the one stacked on it, if that's the only one and the
+## point takes it (with free_placement, each one left stays where it
+## settles); otherwise the whole stack comes off with it.
 func remove_item(item: ItemInstance) -> bool:
 	var root := ItemKit.root_of(item)
 	if not _mounted.has(root):
 		return true
 	if item == root:
-		_release(root)
+		var entry: Dictionary = _mounted[root]
+		var point: ItemMountPoint = entry.point as ItemMountPoint if is_instance_valid(entry.point) else null
+		var local: Transform3D = entry.local
+		var left := kit.stack_gap_items(root)
+		var places := {}
+		for c in left:
+			places[c] = ItemKit.closed_gap_transform(root.definition, local, local * c.rel)
+		_release(root) # frees the point first: its refusal() would name the root
+		var keeps := not left.is_empty() and (point != null and left.size() == 1 and point.refusal(left[0]).is_empty()
+			or point == null and free_placement)
+		if keeps:
+			for c in kit.close_stack_gap(root):
+				_build(c, point, places[c])
 	else:
 		# Rebuilt without it once the kit has taken it (_sync()).
 		_free_nodes(_mounted[root])
 		_mounted[root].count = -1
+		kit.close_stack_gap(item)
 	return true
 
 

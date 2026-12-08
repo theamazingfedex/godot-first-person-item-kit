@@ -97,6 +97,12 @@ enum PlacementState { INHERIT, LOOSE, FIXED }
 ## whose id is the entry or that has the entry as one of its tags. Empty:
 ## nothing stacks on it. For a stack of the same kind, list its own id.
 @export var stack_tags: Array[StringName] = []
+## Taken off from the middle (removal mode, ItemKit.take_off()), it also
+## leaves behind items resting on its top face that aren't stacked on it:
+## they settle down along its stack_axis onto what it was on, closing the
+## gap. Off (default): those come off with it. Items stacked on it (see
+## ItemKit.is_stack_member()) always stay and settle.
+@export var close_gap_on_removal := false
 
 ## A copy's values (see above). Empty on the definition itself, which uses
 ## default_values().
