@@ -28,6 +28,7 @@ const FR_FILE := "res://addons/item_kit/tests/i18n/item_kit_test.fr.csv"
 const KEYBOARD := {
 	drop = "Click to drop, hold to throw the crate   |   F: place it",
 	place = "Click to place the crate   |   R: turn   |   G: grid",
+	set_down = "Click to set the crate down   |   R: turn   |   G: grid",
 	mount = "Click to mount the crate here",
 	pick_up = "E: pick up the crate",
 	removal_hint = "F, then hold click: take the crate off",
@@ -38,6 +39,7 @@ const KEYBOARD := {
 const XBOX := {
 	drop = "RB to drop, hold to throw the crate   |   Y: place it",
 	place = "RB to place the crate   |   LB: turn   |   D-pad right: grid",
+	set_down = "RB to set the crate down   |   LB: turn   |   D-pad right: grid",
 	mount = "RB to mount the crate here",
 	pick_up = "X: pick up the crate",
 	removal_hint = "Y, then hold RB: take the crate off",
@@ -48,6 +50,7 @@ const XBOX := {
 const PLAYSTATION := {
 	drop = "R1 to drop, hold to throw the crate   |   Triangle: place it",
 	place = "R1 to place the crate   |   L1: turn   |   D-pad right: grid",
+	set_down = "R1 to set the crate down   |   L1: turn   |   D-pad right: grid",
 	mount = "R1 to mount the crate here",
 	pick_up = "Square: pick up the crate",
 	removal_hint = "Triangle, then hold R1: take the crate off",
@@ -58,6 +61,7 @@ const PLAYSTATION := {
 const GENERIC := {
 	drop = "Right bumper to drop, hold to throw the crate   |   Top button: place it",
 	place = "Right bumper to place the crate   |   Left bumper: turn   |   D-pad right: grid",
+	set_down = "Right bumper to set the crate down   |   Left bumper: turn   |   D-pad right: grid",
 	mount = "Right bumper to mount the crate here",
 	pick_up = "Left button: pick up the crate",
 	removal_hint = "Top button, then hold right bumper: take the crate off",
@@ -68,6 +72,7 @@ const GENERIC := {
 const FRENCH_KEYBOARD := {
 	drop = "Clic : lâcher, maintenir : lancer crate   |   F : le poser",
 	place = "Clic : poser crate   |   R : tourner   |   G : grille",
+	set_down = "Clic : déposer crate   |   R : tourner   |   G : grille",
 	pick_up = "E : ramasser crate",
 	removal_hint = "F, puis maintenir le clic : retirer crate",
 	removal_mode = "Mode retrait : maintenir le clic sur un objet pour le retirer   |   F : terminé",
@@ -76,6 +81,7 @@ const FRENCH_KEYBOARD := {
 const FRENCH_PLAYSTATION := {
 	drop = "R1 : lâcher, maintenir : lancer crate   |   Triangle : le poser",
 	place = "R1 : poser crate   |   L1 : tourner   |   Croix droite : grille",
+	set_down = "R1 : déposer crate   |   L1 : tourner   |   Croix droite : grille",
 	pick_up = "Carré : ramasser crate",
 	removal_hint = "Triangle, puis maintenir R1 : retirer crate",
 	removal_take = "Maintenir R1 pour retirer crate   |   Triangle : terminé",
@@ -199,6 +205,10 @@ func _prompts() -> Dictionary:
 	_carrier._spot = {}
 	_carrier._update_prompt()
 	s.place = _carrier.prompt
+	ProjectSettings.set_setting("item_kit/placement/world_state", "LOOSE")
+	_carrier._update_prompt()
+	s.set_down = _carrier.prompt
+	ProjectSettings.set_setting("item_kit/placement/world_state", null)
 	_carrier._spot = {valid = true, snap = _point}
 	_carrier._update_prompt()
 	s.mount = _carrier.prompt

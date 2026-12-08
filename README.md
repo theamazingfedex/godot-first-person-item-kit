@@ -8,8 +8,9 @@ in one or more physics spaces, and through portals when
   traits, plain `tags` (`&"wheel"`, `&"roof_rack"`) other add-ons can match without knowing the kit, and an optional
   procedural generator. The catalog finds them by folder; nothing is registered in code.
 - One node on your player (`ItemCarrier`) gives pick up, drop, throw (hold to charge), placement with a
-  preview, turning, a snap grid and placement rules, and a removal mode for taking fixed, attached and mounted items
-  off what they're on.
+  preview, turning, a snap grid and placement rules (placed items are fixed in place, or set down loose, per item or
+  project-wide), **stacking** (stackable items snap centred onto each other: tyres, crates, plates), and a removal
+  mode for taking fixed, attached and mounted items off what they're on.
 - With Impossible Portals: loose items are travelers (they fall and fly through portals), and gazes, drops,
   throws and the placement preview go through portals, mirrors included.
 
@@ -25,7 +26,7 @@ run on it.
 - [Repository layout](#repository-layout)
 - [Quick start](#quick-start)
 - [Settings](#settings)
-- [API](#api)
+- [API](#api) ([Loose placement](#loose-placement), [Stacking](#stacking))
 - [Localization](#localization)
 - [Impossible Portals](#impossible-portals)
 - [License](#license)
@@ -122,19 +123,20 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `item_kit/input/*` | `item_kit_*` | Action names (above) |
 | `item_kit/interaction/removal_hold_time` | `0.75` | Seconds left mouse is held, in removal mode, to take an item off |
 | `item_kit/placement/snap_enabled` | `true` | Placement snaps to placement hosts' mount points (each `ItemCarrier` can also turn it off: `snap_enabled`) |
+| `item_kit/placement/world_state` | `"FIXED"` | What placing an item in the world leaves it as, for definitions whose `placement_state` is `INHERIT`: `"FIXED"` or `"LOOSE"` (see [Loose placement](#loose-placement)) |
 
 ## API
 
 | Class | What it is |
 |---|---|
-| `ItemDefinition` (Resource) | A kind of item: `display_name`, `category`, `scene` or `generator`, `attach` (FLOOR/WALL/CEILING), `mass`, `traits`, `tags`, `also_on_walls`, `id_override`. `id`, `has_tag(tag)`, `has_any_tag(tags)`, `collision_shapes()`, `corners()`, `radius()`, `marker(kind)`, `build_visual(look)`, `variant(values)`, `roll_values(seed)` |
+| `ItemDefinition` (Resource) | A kind of item: `display_name`, `category`, `scene` or `generator`, `attach` (FLOOR/WALL/CEILING), `mass`, `traits`, `tags`, `also_on_walls`, `id_override`, `placement_state`, `stackable`, `stack_axis`, `stack_tags`. `id`, `takes_on_stack(other)`, `stack_direction()`, `has_tag(tag)`, `has_any_tag(tags)`, `collision_shapes()`, `corners()`, `radius()`, `marker(kind)`, `build_visual(look)`, `variant(values)`, `roll_values(seed)` |
 | `ItemCategory`, `ItemTrait`, `ItemGenerator` (Resources) | Grouping; the base of your traits (values per copy, `describe()`); the base of procedural models |
 | `ItemCatalog` (static) | `get_item(id)`, `all()`, `in_category()`, `categories()`, `register(def)`, `unregister(id)`, `reload()`, `clear()`. Items added with `register()` are kept across `reload()` (and win over a file of the same id found later) until `unregister()` or `clear()` |
 | `ItemMarker` (Marker3D) | Marks a place in an item's scene (`kind`); read back with `ItemDefinition.marker(kind)` |
-| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `spot_for`, `snap_spot_for`, `mount_point_spot`, `snapping_enabled`, `hit_world_position`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `show_spot_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `removal_reason`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
+| `ItemKit` (Node3D) | `spawn`, `spawn_held`, `spawn_mounted`, `pick_up`, `drop`, **`throw`**, `place`, `mount`, `take_off`, `removal_refusal`, `placement_state_for`, `places_loose`, `loose_spot_pins`, `set_pinned`, `spot_for`, `snap_spot_for`, `stack_spot`, `mount_point_spot`, `snapping_enabled`, `hit_world_position`, `fits`, `surface_frame`, `show_ghost`, `hide_ghost`, `ghost`, `show_owned_ghost`, `show_spot_ghost`, `hide_owned_ghost`, `owned_ghost`, `item_from_hit`, `tag_item_nodes` (static), `items_in`, `move_to_space`, `removal_reason`, `add_rule`, `add_passage`, `add_frame_provider`, `add_placement_host`, `remove_placement_host`, `placement_host_for`; signals `item_spawned`, `item_picked_up`, `item_dropped`, `item_thrown`, `item_placed`, `loose_body_built`, `item_changed_space`, `item_removed`, `item_mounted` |
 | `ItemMountPoint` (Marker3D) | A fixed spot a placement host takes items at: `accepted_tags`, `rejected_tags`, `tag_match` (EXACT/PREFIX), `snap_radius`, `occupant`; `refusal(item)` (shown text), `refusal_reason(item)` (its key), `is_occupied()`, `snap_transform()` |
-| `ItemMountHost` (Node3D) | A ready-made placement host for a body's `ItemMountPoint`s: registers itself, snaps, mounts, takes items back off. `body`, `free_placement`, `mount_points()`, `mounted_items()`, `mount_item(item, point)`; override `can_remove()` to refuse removal |
-| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
+| `ItemMountHost` (Node3D) | A ready-made placement host for a body's `ItemMountPoint`s: registers itself, snaps, mounts, takes items back off. `body`, `free_placement`, `mount_points()`, `mounted_items()`, `mount_item(item, point)`; stackable items stack on stackable items mounted on it (`ItemKit.stack_spot()`); override `can_remove()` to refuse removal |
+| `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `pinned` (a LOOSE item held still where it was set down on a wall or ceiling), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
 | `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); `snap_enabled` (mount-point snapping on this carrier); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
@@ -325,6 +327,91 @@ carriers return null from `ghost_owner()`, which routes them back through `show_
 `show_owned_ghost()` sees every carrier ghost except those a host draws with `ghost_visual()` (override
 `show_spot_ghost()` for those). The old signatures are unchanged, so such overrides still compile.
 
+### Loose placement
+
+Placement mode fixes an item in place by default: a static body that only removal mode takes back. An item can be
+**set down loose** instead, as a normal loose body that E picks up again (vehicle parts, spare wheels, crates):
+
+- per item, `ItemDefinition.placement_state`: `INHERIT` (default), `LOOSE` or `FIXED`;
+- project-wide, `item_kit/placement/world_state`: `"FIXED"` (default, so nothing changes) or `"LOOSE"`, used by
+  `INHERIT` items. The definition wins unless it's `INHERIT`. `kit.placement_state_for(item)` resolves it (override it
+  to decide at run time).
+
+It applies only where no placement host takes the item: on a host (`place_item`, `ItemMountHost`, snapping) the host
+decides, as before. A loose-placed item:
+
+- is built `LOOSE` at exactly the shown spot (the ghost's transform) with no velocity, so it settles from there;
+  `item_placed` fires;
+- on a **fixed item** (a shelf), rests on it as its own body, not attached (a fixed-placement item still attaches);
+  placing on a loose item stays refused;
+- on a **wall or a ceiling** (any surface that isn't floor-like, `kit.loose_spot_pins(item, spot)`), is **pinned**:
+  still `LOOSE` (E picks it up, no removal mode), but its body is frozen in place (`item.pinned`), so it doesn't fall
+  and a bump doesn't move it. Picked up, it's an ordinary loose item again: dropped or thrown, it falls.
+  `kit.set_pinned(item, on)` pins or lets go of a loose item from code; the kit keeps `pinned` across its own rebuilds
+  (a member taken off, `move_to_space()`), and a game that saves items should save it and call `set_pinned()` after
+  spawning on load.
+
+The prompt while aiming such a placement is `ITEM_KIT_PROMPT_SET_DOWN` (English: `{Primary} to set the {item} down`,
+then the turn and grid hints, as in `ITEM_KIT_PROMPT_PLACE`, which fixed placement keeps unchanged).
+`kit.places_loose(item, spot)` says which applies.
+
+### Stacking
+
+Stackable items snap **centred on top of each other** in placement mode, so tyres, crates and plates make neat
+columns instead of landing wherever the ray hits. On `ItemDefinition`:
+
+- `stackable` (default `false`): the item may be stacked, and may take others on top (with `stack_tags`);
+- `stack_axis` (default `Vector3.UP`, in the item's own axes): the way a stack on it grows;
+- `stack_tags: Array[StringName]`: what may be stacked **on** this item. An entry matches a held stackable item whose
+  **id** is the entry or that has the entry among its **`tags`**. **Empty = nothing stacks on it.** For a stack of
+  the same kind, list the item's own id (`stack_tags = [&"tyre"]` in `tyre.tres`); for a rack that takes any wheel,
+  list the tag (`[&"wheel"]`). `def.takes_on_stack(other)` answers it.
+
+Old `.tres` files load unchanged (not stackable). While a stackable item is held in placement mode and the gaze hits
+a placed stackable item that takes it (`FIXED`, attached, or `LOOSE`), the ghost snaps **centred on top**, along that
+item's stack axis: the top face's middle plus the held item's extent along the axis, its own stack axis lined up with
+the lower item's and turned like it. Aiming at any item of a column stacks on the column's top (the kit follows
+stackable items resting on each other's top face). **R** turns it a quarter about the stack axis; the grid doesn't
+apply. The prompt is `ITEM_KIT_PROMPT_STACK` ("Click to stack the tyre on the tyre   |   R: turn") or, when it will be
+set down loose, `ITEM_KIT_PROMPT_STACK_SET_DOWN` ("Click to set the tyre down on the tyre   |   R: turn").
+
+A held item that isn't stackable, or that the target's `stack_tags` don't take, **just doesn't snap** (no red ghost):
+normal placement applies. A stack spot that's blocked (something in the way on top) or vetoed by an `add_rule()` rule
+is shown red with its reason only when the plain surface spot is refused too; a valid surface spot wins otherwise.
+Stacking follows the snap switches (`item_kit/placement/snap_enabled`, `ItemCarrier.snap_enabled`).
+
+What a click does:
+
+| Target | Held item places FIXED | Held item places LOOSE (#32) |
+|---|---|---|
+| `FIXED` / attached stackable item | attached to it: a member of its fixed group (removal mode takes it off) | set down loose on top as its own body |
+| `LOOSE` stackable item | set down loose on top as its own body (placing on loose items is otherwise refused) | the same |
+| pinned item (on a wall or ceiling) | no stack: refused as on any loose item | the same |
+| item mounted on a placement host | the host decides (`snap_spot()` / `place_item()`; `ItemMountHost` attaches it to the mounted group) | the same |
+
+A loose stack is physical: each item is a separate loose body built at exactly the spot with no velocity, so it settles
+where it was put, E takes the top one off, and a tall stack can be knocked over. A stack set down loose needs the stack
+axis to point up (an item lying on its side takes no loose stack: it would slide off); fixed stacks attach along any axis.
+Nothing stacks on a pinned item (it's held up only by a frozen body).
+
+**Hosts.** `kit.stack_spot(item, hit) -> Dictionary` is the whole stacking spot (or `{}` for no stack) for any hit on
+a stackable item, including one mounted on a host (whose spot's `host` is that host, with `local_transform` in its
+body's frame); `hit.turn` (radians; the carrier sets it from R) turns it. A host's `snap_spot()` may return it as is:
+
+```gdscript
+func snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
+	var stacked := kit.stack_spot(item, hit)
+	if not stacked.is_empty() and stacked.host == self:
+		return stacked # spot.stack is the item below; place_item() gets this spot
+	return kit.mount_point_spot(item, hit, my_points, self)
+```
+
+`ItemMountHost` does this (spare tyres on a vehicle's spare tyre) and, in `place_item()`, attaches the item to the
+mounted group it's stacked on; everything else about it is unchanged, and items that aren't stackable see no
+difference. The lower item's place comes from the node hit (the kit's body, or a host's node tagged with
+`tag_item_nodes()`, whose origin is the tagged item's). The spot holds `stack` and `snap` (the item below), `normal`
+(the stack axis), and `parent` (the item below when it's fixed in the world).
+
 ## Localization
 
 Every text the kit shows (the carrier's prompts, the reasons a spot or a removal is refused, surface names, item
@@ -483,8 +570,10 @@ error or warning mentioning portals or travelers.
 | `runtime_check` | Spawn, pick up, drop, throw, place; spots and rules; a second `World3D` space; rays through a passage |
 | `placement_host_check` | Placement hosts on a moving, tilted `RigidBody3D` through the carrier's controls: no host unchanged (and left behind), rules then host refusals, a refused hand-over kept in the hand, turn/wheel/grid, the item riding the body; a host body inside a moved, turned space (`ItemSpace.cast()` hits); `mount`/`spawn_mounted` host |
 | `mount_snap_check` | Mount points on a moving, rolled `RigidBody3D` through the carrier's controls: no host no snap; `ItemMountHost` registers itself; the ghost snaps to a hub and a click mounts through the host (rides the truck, found by the gaze); an occupied hub and a wrong item give red ghosts with the reason; an empty roof mount the ray doesn't hit still snaps; a rule refuses a snap; the setting and the carrier toggle turn snapping off; removal mode takes the item back and frees the point; `mount_item()`, tag matching; unregistered when it leaves the tree |
+| `loose_placement_check` | Loose placement through the carrier's controls: a `LOOSE` definition and the `LOOSE` project default set an item down loose at the ghost's transform on the floor (E picks it up); a wall sign and a ceiling lamp stay pinned for 3 s (a thrown crate too) and E picks them up, dropped they fall; on a fixed shelf a separate loose body; `FIXED` default and `FIXED` definitions unchanged; placing on loose and pinned items refused; `set_pinned()`, kept across `move_to_space()` and group rebuilds, cleared by `drop()`; a host still takes a `LOOSE` item |
 | `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events (E leaves a fixed item where it is); with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
 | `removal_check` | Removal mode through the viewport's input: off, E takes loose items only and the game sees left mouse; on, the game doesn't; hold progress, early release and looking away cancel; fixed (with what's on it), attached and host-mounted items come off; a host's refusal is the prompt; `remove_item()` false keeps it; right mouse and a full hand leave the mode; another peer's carrier ignores F; `tag_item_nodes()`, spots on mounted items, a mounted group's member |
+| `stack_check` | Stacking (#34) through the carrier's controls: a second tyre aimed off-centre at a fixed, turned tyre snaps centred and lined up (stack prompt, ghost there) and attaches; a third aimed at the bottom climbs to the top; R turns it about the column; onto a loose item set down loose as separate bodies that settle still where put, E takes the top one; a LOOSE-placement tyre on a fixed one is its own loose body; an `ItemMountHost`'s mounted tyre takes an attached stack, and a host of its own returns `stack_spot()` from `snap_spot()` (turned by `hit.turn`). Negative controls: non-stackable held item or target, non-matching and empty `stack_tags`, snap toggle off, pinned target, a loose item on its side, blocked spot, rule vetoes, a mounted crate |
 | `i18n_check` | No user-facing string literals in the addon's code (a scan with an allowlist), every key used is in the language file and every key in it is used; representative prompts and reasons byte-identical to the English before localization; a test French file translates every kit key and every sample; project translations translate a host's key, `[key, args]` reasons from a rule, `can_remove()` and `snap_spot()`, and an item name that's a key, and override a kit key; the CSV is kept, not imported |
 | `bindings_check` | Bound-key prompts: every carrier prompt on keyboard (byte-identical English), Xbox, PlayStation and an unknown pad, and in French; placeholders of kit verbs and a game's own actions, held forms, capitals; labels for wheel, right click, Ctrl+key, a keycode-only key, triggers, sticks, unnamed buttons; rebinding (and the carrier's own prompt following it); the last-used device from events and the tracker node; pad families from names, GUIDs and vendor ids, and the override; glyph table, generic fallback and hook |
 | `portal_bridge_check` | Bridge off without Impossible Portals; with it, rays and a thrown item through portals, mirrors, two-sided backs; the opening test against the fallback; one graphics refresh per pick-up and release; a straddling carrier not hitting itself; queries following the physics space (new API, or the fallbacks with older copies) |

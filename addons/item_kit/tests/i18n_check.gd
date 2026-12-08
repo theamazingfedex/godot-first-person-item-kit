@@ -95,7 +95,10 @@ class WordTrait extends ItemTrait:
 const ENGLISH := {
 	prompt_drop = "Click to drop, hold to throw the crate   |   F: place it",
 	prompt_place = "Click to place the crate   |   R: turn   |   G: grid",
+	prompt_set_down = "Click to set the crate down   |   R: turn   |   G: grid",
 	prompt_mount = "Click to mount the crate here",
+	prompt_stack = "Click to stack the crate on the crate   |   R: turn",
+	prompt_stack_set_down = "Click to set the crate down on the crate   |   R: turn",
 	prompt_pick_up = "E: pick up the crate",
 	prompt_removal_hint = "F, then hold click: take the crate off",
 	prompt_removal_mode = "Removal mode: hold click on something to take it off   |   F: done",
@@ -126,7 +129,10 @@ const ENGLISH := {
 const FRENCH := {
 	prompt_drop = "Clic : lâcher, maintenir : lancer crate   |   F : le poser",
 	prompt_place = "Clic : poser crate   |   R : tourner   |   G : grille",
+	prompt_set_down = "Clic : déposer crate   |   R : tourner   |   G : grille",
 	prompt_mount = "Clic : monter crate ici",
+	prompt_stack = "Clic : empiler crate sur crate   |   R : tourner",
+	prompt_stack_set_down = "Clic : déposer crate sur crate   |   R : tourner",
 	prompt_pick_up = "E : ramasser crate",
 	prompt_removal_hint = "F, puis maintenir le clic : retirer crate",
 	prompt_removal_mode = "Mode retrait : maintenir le clic sur un objet pour le retirer   |   F : terminé",
@@ -419,9 +425,21 @@ func _samples() -> Dictionary:
 	_carrier._spot = {}
 	_carrier._update_prompt()
 	s.prompt_place = _carrier.prompt
+	# Loose placement (#32): the project default set to LOOSE.
+	ProjectSettings.set_setting("item_kit/placement/world_state", "LOOSE")
+	_carrier._update_prompt()
+	s.prompt_set_down = _carrier.prompt
+	ProjectSettings.set_setting("item_kit/placement/world_state", null)
 	_carrier._spot = {valid = true, snap = _taken_point}
 	_carrier._update_prompt()
 	s.prompt_mount = _carrier.prompt
+	# Stacking (#34): onto a fixed item, and onto a loose one (set down).
+	_carrier._spot = {valid = true, stack = _fixed, snap = _fixed}
+	_carrier._update_prompt()
+	s.prompt_stack = _carrier.prompt
+	_carrier._spot = {valid = true, stack = _loose, snap = _loose}
+	_carrier._update_prompt()
+	s.prompt_stack_set_down = _carrier.prompt
 	_carrier.placing = false
 	_carrier._spot = {}
 	_carrier.held = null

@@ -1,7 +1,10 @@
 keys,fr
 ITEM_KIT_PROMPT_DROP_OR_THROW,"{Primary} : lâcher, maintenir : lancer {item}   |   {Place_mode} : le poser"
 ITEM_KIT_PROMPT_PLACE,{Primary} : poser {item}   |   {Place_rotate} : tourner   |   {Place_grid} : grille
+ITEM_KIT_PROMPT_SET_DOWN,{Primary} : déposer {item}   |   {Place_rotate} : tourner   |   {Place_grid} : grille
 ITEM_KIT_PROMPT_MOUNT,{Primary} : monter {item} ici
+ITEM_KIT_PROMPT_STACK,{Primary} : empiler {item} sur {target}   |   {Place_rotate} : tourner
+ITEM_KIT_PROMPT_STACK_SET_DOWN,{Primary} : déposer {item} sur {target}   |   {Place_rotate} : tourner
 ITEM_KIT_PROMPT_PICK_UP,{Interact} : ramasser {item}
 ITEM_KIT_PROMPT_REMOVAL_HINT,"{Remove_mode}, puis {hold:primary} : retirer {item}"
 ITEM_KIT_PROMPT_REMOVAL_MODE,Mode retrait : {hold:primary} sur un objet pour le retirer   |   {Remove_mode} : terminé

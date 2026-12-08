@@ -9,7 +9,10 @@ extends Node
 ##   come off with E: use removal mode.
 ## - primary (left mouse): a click drops what you carry where it's shown
 ##   (with the camera's swing, so a flick tosses it); holding charges a
-##   throw, let go to throw. In placement mode, places it.
+##   throw, let go to throw. In placement mode, places it: fixed in place,
+##   or set down loose for items that place loose (see
+##   ItemDefinition.placement_state; a loose one set on a wall or ceiling
+##   stays pinned there until E picks it up).
 ## - place_mode (F): placement mode on/off while carrying.
 ##   place_rotate (R) turns it a quarter, place_further / place_closer
 ##   (wheel) move the spot, place_grid (G) cycles the snap grid,
@@ -476,6 +479,8 @@ func _update_spot() -> void:
 			return
 	else:
 		hit.ray_from = ray_from
+		# R's turn, for stacking (ItemKit.stack_spot()) through a host too.
+		hit.turn = _turn
 		if not snap_enabled:
 			hit.snap_off = true
 		_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
@@ -495,8 +500,13 @@ func _update_prompt() -> void:
 	elif placing:
 		if not _spot.is_empty() and not _spot.valid:
 			prompt = _spot.reason
+		elif _spot.get("stack") is ItemInstance:
+			var key := "ITEM_KIT_PROMPT_STACK_SET_DOWN" if kit.places_loose(held, _spot) else "ITEM_KIT_PROMPT_STACK"
+			prompt = ItemKitText.text(key, {item = held, target = _spot.stack})
 		elif _spot.get("snap") != null:
 			prompt = ItemKitText.text("ITEM_KIT_PROMPT_MOUNT", {item = held})
+		elif kit.places_loose(held, _spot):
+			prompt = ItemKitText.text("ITEM_KIT_PROMPT_SET_DOWN", {item = held})
 		else:
 			prompt = ItemKitText.text("ITEM_KIT_PROMPT_PLACE", {item = held})
 	else:

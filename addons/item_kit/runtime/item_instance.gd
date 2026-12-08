@@ -42,6 +42,13 @@ var carrier: Node
 ## ItemKit.mount() / spawn_mounted() (see ItemKit.add_placement_host()), or
 ## null. The kit clears it when the item leaves MOUNTED.
 var host: Object
+## A LOOSE root held still where it was set down (placed loose on a wall or
+## a ceiling, see ItemKit.place()): its body is frozen, so it stays put even
+## when bumped, but it's still loose, so E picks it up. The kit clears it
+## whenever the item leaves LOOSE or is dropped or thrown; it survives
+## rebuilds where it is (a member detached, move_to_space()). A game that
+## saves items saves it too and restores it with ItemKit.set_pinned().
+var pinned := false
 ## Anything the game wants to keep with the item across rebuilds (a light's
 ## switch, a fill level...).
 var data := {}
