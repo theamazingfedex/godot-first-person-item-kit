@@ -14,7 +14,9 @@ extends SceneTree
 ## - Opt-in: a crate whose definition has close_gap_on_removal leaves the
 ##   crate resting on its top on the crate below; a sign hung on its side
 ##   still comes off with it.
-## - Loose stacks (physics only): E on the middle of a loose column takes
+## - Loose stacks (physics only), once per pick-up path (#39: E with
+##   pick_up_with interact, a click with primary, a click with both): the
+##   pick-up on the middle of a loose column takes
 ##   only that tyre; the kit doesn't move the one above (same body, same
 ##   place that frame), which then drops into the gap under gravity, still
 ##   its own loose body.
@@ -23,7 +25,8 @@ extends SceneTree
 ##   point to the next one. A host of its own that calls close_stack_gap()
 ##   in remove_item() gets the same; one that doesn't keeps the old rule (the
 ##   kit closes no gap for a mounted group). closed_gap_transform() maths.
-## Negative controls: a non-stackable crate in the middle comes off with
+## Negative controls: E with pick_up_with primary and a primary click on a
+## fixed stack member take nothing; a non-stackable crate in the middle comes off with
 ## the one on it (no opt-in); a stackable tyre placed off-centre isn't a
 ## stack member; a tyre the lower one's stack_tags don't take isn't either;
 ## a host's can_remove() refusal and remove_item() false change nothing;
@@ -127,6 +130,13 @@ func _aim_second() -> void:
 	expect(_same(_kit.stack_gap_items(_column[1]), [_column[2]]), "the second has the third stacked on it")
 	_carrier.removal_hold_time = 0.05
 	_camera.look_at(_kit.transform_of(_column[1]) * Vector3(0, TYRE_H * 0.5, 0.3))
+	# Negative control (#39): picking up with primary takes loose items only.
+	_carrier.pick_up_with = "primary"
+	_press("primary")
+	expect(_carrier.held == null and ItemKit.members(_column[0]).size() == 4,
+		"negative control: a primary click (pick_up_with primary) doesn't take a fixed stack member")
+	# Removal mode still owns primary with pick-up on primary too.
+	_carrier.pick_up_with = "both"
 	_press_f()
 	expect(_carrier.removing, "removal mode on")
 
@@ -159,6 +169,7 @@ func _column_closed() -> void:
 	expect(_kit.item_from_hit(top) == c[3] and absf((top.position as Vector3).y - (b.origin.y + TYRE_H * 3)) < 0.01,
 		"the ray finds the top where it is now (y %.3f)" % (top.position as Vector3).y)
 	_put_away()
+	_carrier.pick_up_with = "inherit"
 	_column = [c[0], c[2], c[3]]
 
 
@@ -264,6 +275,9 @@ var _loose: Array[ItemInstance] = []
 var _loose_top_t: Transform3D
 var _loose_top_body: Node
 var _far: ItemInstance
+# Each loose round: [pick_up_with, the action that picks up].
+const LOOSE_ROUNDS := [["interact", "interact"], ["primary", "primary"], ["both", "primary"]]
+var _round := 0
 
 
 func _loose_setup() -> void:
@@ -292,9 +306,16 @@ func _loose_take_middle() -> void:
 	_camera.look_at(mid_at + toward.normalized() * 0.28)
 	expect(_carrier.aimed_item() == mid, "looking at the loose middle tyre (%s; at %s, %s, %s)" % [_carrier.aimed_item(),
 		_kit.transform_of(_loose[0]).origin, _kit.transform_of(mid).origin, _kit.transform_of(top).origin])
-	_press("interact")
+	var mode: String = LOOSE_ROUNDS[_round][0]
+	var verb: String = LOOSE_ROUNDS[_round][1]
+	_carrier.pick_up_with = mode
+	if mode == "primary":
+		_press("interact")
+		expect(_carrier.held == null and mid.state == State.LOOSE,
+			"negative control: with pick_up_with primary, E doesn't pick up")
+	_press(verb)
 	expect(_carrier.held == mid and mid.state == State.HELD and ItemKit.members(mid).size() == 1,
-		"E takes only the middle tyre")
+		"%s (pick_up_with %s) takes only the middle tyre" % [verb, mode])
 	expect(top.state == State.LOOSE and top.body == _loose_top_body
 		and top.body.global_transform.is_equal_approx(_loose_top_t),
 		"the kit leaves the top one alone: same body, same place")
@@ -307,13 +328,19 @@ func _loose_settle() -> void:
 	expect(top.state == State.LOOSE and top.parent == null and top.body == _loose_top_body,
 		"the top one is still its own loose body")
 	var y := (top.body as Node3D).global_position.y
-	expect(y < _loose_top_t.origin.y - TYRE_H * 0.5, "it dropped into the gap under gravity (y %.3f)" % y)
+	expect(y < _loose_top_t.origin.y - TYRE_H * 0.5, "round %d: it dropped into the gap under gravity (y %.3f)" % [_round, y])
 	expect(rack.state == State.LOOSE and rack.children.is_empty(), "the rack is untouched")
 	expect((_far.body as RigidBody3D).sleeping and _far.body.global_position.distance_to(LOOSE_POINT + Vector3(0.9, 0, 0)) < 0.01,
 		"negative control: a sleeping tyre not touching it isn't woken")
 	_put_away()
 	for item in [_loose[0], _loose[2], _far]:
 		_kit.remove(item)
+	_carrier.pick_up_with = "inherit"
+	_round += 1
+	if _round < LOOSE_ROUNDS.size():
+		_steps.insert(_step + 1, _loose_setup)
+		_steps.insert(_step + 2, _loose_take_middle)
+		_steps.insert(_step + 3, _loose_settle)
 
 
 # --- Hosts ------------------------------------------------------------------------------
@@ -446,6 +473,7 @@ func _negatives() -> void:
 
 
 func _finish() -> void:
+	expect(_round == LOOSE_ROUNDS.size(), "every loose pick-up path ran (%d)" % _round)
 	ItemVisualsDefault.clear_cache()
 	print("RESULT: ", "PASS" if bad == 0 else "FAIL (%d problems)" % bad)
 	for n in root.get_children():

@@ -475,7 +475,7 @@ on a loose rack (tag match) settles 90 frames, E takes the top; LOOSE-placement 
 mounted tyre stack (attach, climb, take_off top); RefCounted host returning `stack_spot()` turned by `hit.turn`;
 negatives: non-stackable held/target, id-list vs other id, empty tags, snap_off, pinned, loose on its side (fixed on
 its side still stacks), blocked, rule vetoes, mounted crate), `portal_bridge`, `stack_gap_check` (#40: fixed column of 4 via removal-mode input, top/bottom/mixed heights/loose group, opt-in vs
-non-stack, loose column E + falls into the gap (woken), ItemMountHost middle/bottom, own hosts with/without
+non-stack, loose column middle via E / primary click (`pick_up_with` primary, both) + falls into the gap (woken), ItemMountHost middle/bottom, own hosts with/without
 `close_stack_gap`, negatives), `stack_portal_check` (#34 through IP,
 passes doing nothing without IP: pairs A at x 0 → B at x 50, 30 m apart, B straight/half-/quarter-turned/tilted;
 carrier aims via `camera.look_at(through_map(A)⁻¹ * far point)`, `place_distance`/`reach` 4; fixed column of 3 + R,
