@@ -104,6 +104,10 @@ const ENGLISH := {
 	prompt_removal_mode = "Removal mode: hold click on something to take it off   |   F: done",
 	prompt_removal_pick_up = "E: pick up the crate   |   F: leave removal mode",
 	prompt_removal_take = "Hold click to take the crate off   |   F: done",
+	prompt_pick_up_primary = "Click to pick up the crate",
+	prompt_pick_up_either = "Click or E to pick up the crate",
+	prompt_removal_loose = "F: leave removal mode, then click to pick up the crate",
+	prompt_pick_up_setting = "Click to pick up the crate",
 	reason_floor = "It goes on the floor",
 	reason_floor_or_wall = "It goes on the floor or a wall",
 	reason_wall = "It goes on a wall",
@@ -138,6 +142,10 @@ const FRENCH := {
 	prompt_removal_mode = "Mode retrait : maintenir le clic sur un objet pour le retirer   |   F : terminé",
 	prompt_removal_pick_up = "E : ramasser crate   |   F : quitter le mode retrait",
 	prompt_removal_take = "Maintenir le clic pour retirer crate   |   F : terminé",
+	prompt_pick_up_primary = "Clic : ramasser crate",
+	prompt_pick_up_either = "Clic ou E : ramasser crate",
+	prompt_removal_loose = "F : quitter le mode retrait, puis clic : ramasser crate",
+	prompt_pick_up_setting = "Clic : ramasser crate",
 	reason_floor = "Ça va au sol",
 	reason_floor_or_wall = "Ça va au sol ou au mur",
 	reason_wall = "Ça va au mur",
@@ -451,6 +459,18 @@ func _samples() -> Dictionary:
 	s.prompt_removal_pick_up = _carrier._empty_hand_prompt(_loose)
 	s.prompt_removal_take = _carrier._empty_hand_prompt(_fixed)
 	_carrier.removing = false
+	# Picking up with primary (#39): the carrier's override, then the setting.
+	_carrier.pick_up_with = "primary"
+	s.prompt_pick_up_primary = _carrier._empty_hand_prompt(_loose)
+	_carrier.removing = true
+	s.prompt_removal_loose = _carrier._empty_hand_prompt(_loose)
+	_carrier.removing = false
+	_carrier.pick_up_with = "both"
+	s.prompt_pick_up_either = _carrier._empty_hand_prompt(_loose)
+	_carrier.pick_up_with = "inherit"
+	ProjectSettings.set_setting("item_kit/interaction/pick_up_with", "primary")
+	s.prompt_pick_up_setting = _carrier._empty_hand_prompt(_loose)
+	ProjectSettings.set_setting("item_kit/interaction/pick_up_with", null)
 
 	var floor_id := _floor.get_instance_id()
 	var on_floor := {position = Vector3(-3, 0, 0), normal = Vector3.UP, collider_id = floor_id}

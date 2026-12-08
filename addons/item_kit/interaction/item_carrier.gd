@@ -28,6 +28,13 @@ extends Node
 ##   carrier consumes primary's events, so a game's click interactions don't
 ##   see them. Removal mode turns off when the hand fills (a removal, or E
 ##   on a loose item) and with place_cancel (right mouse).
+## Picking up can be moved to primary (item_kit/interaction/pick_up_with,
+## or this carrier's `pick_up_with`): with "primary", a click with an empty
+## hand picks up the LOOSE item looked at, while E neither picks up nor
+## drops and is left to the game (the carrier doesn't handle it); with
+## "both", either picks up and E still drops. A held item's click, hold and
+## placement click stay as above; removal mode still owns primary.
+## pick_up_action() says which action picks up, for a host's own bindings.
 ##
 ## In multiplayer, only the peer with multiplayer authority over the carrier
 ## reacts: input and per-step work are skipped elsewhere, so a remote player's
@@ -83,6 +90,11 @@ signal item_removed_by_hand(item: ItemInstance)
 ## How long primary is held, in removal mode, to take an item off (s).
 ## Negative: the item_kit/interaction/removal_hold_time setting (0.75).
 @export var removal_hold_time := -1.0
+## Which verb picks up a loose item for this carrier: "interact" (E),
+## "primary" (a click with an empty hand; E is then left to the game) or
+## "both". "inherit" (or empty): the item_kit/interaction/pick_up_with
+## setting ("interact" unless the project changes it).
+@export_enum("inherit", "interact", "primary", "both") var pick_up_with: String = "inherit"
 
 ## What it carries, or null.
 var held: ItemInstance
@@ -118,6 +130,8 @@ var _removal_aimed: ItemInstance
 var _removal_target: ItemInstance
 var _removal_time := 0.0
 var _removal_press := false
+# The primary press down now picked an item up: its release is not a drop.
+var _pick_up_press := false
 
 
 func _ready() -> void:
@@ -203,6 +217,24 @@ func pick_up_aimed() -> bool:
 		return false
 	take(group)
 	return true
+
+
+## How this carrier picks up loose items: "interact", "primary" or "both"
+## (`pick_up_with`, or the item_kit/interaction/pick_up_with setting when
+## it's "inherit" or empty; anything unknown counts as "interact").
+func pick_up_mode() -> String:
+	var mode := pick_up_with.strip_edges().to_lower()
+	if mode.is_empty() or mode == "inherit":
+		mode = str(ItemKitSettings.value("interaction/pick_up_with")).strip_edges().to_lower()
+	return mode if mode == "primary" or mode == "both" else "interact"
+
+
+## The input action that picks up a loose item for this carrier: the
+## interact action, or the primary one when pick_up_mode() is "primary" or
+## "both" (with "both", interact picks up too). For a host binding its own
+## actions consistently.
+func pick_up_action() -> StringName:
+	return ItemKitSettings.action("interact" if pick_up_mode() == "interact" else "primary")
 
 
 ## The item the eye looks at within reach, in any state, or null.
@@ -344,7 +376,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if eye == null or kit == null or not kit.is_inside_tree():
 		return
-	if event.is_action_pressed(ItemKitSettings.action("interact")):
+	var mode := pick_up_mode()
+	var primary := ItemKitSettings.action("primary")
+	if event.is_action_pressed(primary):
+		# A new press: whatever picked up before is over (a lost release).
+		_pick_up_press = false
+	if _pick_up_press and event.is_action(primary):
+		# The release (or a key's echo) of the press that picked an item up:
+		# never a drop or the end of a throw charge.
+		if event.is_action_released(primary):
+			_pick_up_press = false
+		get_viewport().set_input_as_handled()
+	elif mode != "primary" and event.is_action_pressed(ItemKitSettings.action("interact")):
 		if held != null:
 			release()
 		else:
@@ -368,6 +411,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif held != null:
 			_primary_down = true
 			_primary_time = 0.0
+		elif mode != "interact" and pick_up_aimed():
+			_primary_down = false
+			_pick_up_press = true
+			get_viewport().set_input_as_handled()
 	elif event.is_action_released(ItemKitSettings.action("primary")):
 		if _primary_down and held != null:
 			_primary_down = false
@@ -521,13 +568,25 @@ func _empty_hand_prompt(item: ItemInstance) -> String:
 	if not removing:
 		if item == null:
 			return ""
-		return ItemKitText.text("ITEM_KIT_PROMPT_PICK_UP" if loose else "ITEM_KIT_PROMPT_REMOVAL_HINT", what)
+		return ItemKitText.text(_pick_up_prompt_key() if loose else "ITEM_KIT_PROMPT_REMOVAL_HINT", what)
 	if item == null:
 		return ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_MODE")
 	if loose:
-		return ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_PICK_UP", what)
+		# Removal mode owns primary: only E picks up (not in "primary" mode).
+		var key := "ITEM_KIT_PROMPT_REMOVAL_LOOSE" if pick_up_mode() == "primary" else "ITEM_KIT_PROMPT_REMOVAL_PICK_UP"
+		return ItemKitText.text(key, what)
 	var why := kit.removal_refusal(item)
 	return why if not why.is_empty() else ItemKitText.text("ITEM_KIT_PROMPT_REMOVAL_TAKE", what)
+
+
+# The pick-up prompt's key for pick_up_mode().
+func _pick_up_prompt_key() -> String:
+	match pick_up_mode():
+		"primary":
+			return "ITEM_KIT_PROMPT_PICK_UP_PRIMARY"
+		"both":
+			return "ITEM_KIT_PROMPT_PICK_UP_EITHER"
+	return "ITEM_KIT_PROMPT_PICK_UP"
 
 
 func _track_swing(delta: float) -> void:

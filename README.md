@@ -76,8 +76,8 @@ Gamepad column: Xbox / PlayStation names. The kit adds the gamepad button togeth
 
 | Action setting | Default | Gamepad | Does |
 |---|---|---|---|
-| `item_kit/input/interact` | E | X / Square | Pick up the **loose** item you look at (a loose group comes whole); drop what you carry |
-| `item_kit/input/primary` | Left mouse | RB / R1 | Click: drop where it's shown (a flick of the view tosses it). Hold, then let go: throw, charged. In placement mode: place |
+| `item_kit/input/interact` | E | X / Square | Pick up the **loose** item you look at (a loose group comes whole); drop what you carry (by default: see `pick_up_with` below) |
+| `item_kit/input/primary` | Left mouse | RB / R1 | Click: drop where it's shown (a flick of the view tosses it). Hold, then let go: throw, charged. In placement mode: place. With `pick_up_with` `primary` or `both`, a click with an empty hand picks up |
 | `item_kit/input/place_mode` | F | Y / Triangle | Placement mode on/off while carrying. Near a vehicle's mount point (`ItemMountHost`) the ghost snaps onto it |
 | `item_kit/input/place_rotate` | R | LB / L1 | Quarter turn |
 | `item_kit/input/place_further` / `place_closer` | Wheel | D-pad up / down | Move the spot |
@@ -104,6 +104,28 @@ is. A carrier that isn't the multiplayer authority ignores all of this, like its
 
 Each setting holds an action **name**: point it at your own action to rebind.
 
+**Picking up with left mouse.** `item_kit/interaction/pick_up_with` (per carrier: `pick_up_with`, default `inherit` =
+the setting) chooses the verb that picks up:
+
+- `interact` (default, unchanged): E picks up a loose item and drops what you carry; left mouse with an empty hand
+  does nothing.
+- `primary`: a **click with an empty hand** picks up the loose item (or loose group) you look at. With an item held,
+  left mouse keeps its meaning (click drops, hold throws, in placement mode click places). **E does nothing in the
+  carrier**: it neither picks up nor drops and is left unhandled, free for your game (sitting, doors...). Prompts say
+  "Click to pick up the crate".
+- `both`: either picks up ("Click or E to pick up the crate"); E still drops.
+
+The click that picks an item up is used up by it: its press and release are handled by the carrier (your game's
+`_unhandled_input` doesn't see them), and holding it neither throws nor drops on release; the next click does. A click
+that picks nothing up (nothing loose in view) is left to your game. Removal mode is unchanged: while it's on, left
+mouse belongs to the removal hold and an empty-hand click doesn't pick up (in `primary` mode the prompt says to leave
+removal mode first; in `both`, E still picks up). `carrier.pick_up_action()` returns the action that picks up for
+that carrier (`primary` for `primary` and `both`) and `carrier.pick_up_mode()` the mode in use, so a host can bind its
+own actions consistently. The prompts are their own language-file keys, so the default English is unchanged:
+`ITEM_KIT_PROMPT_PICK_UP_PRIMARY` (`{Primary} to pick up the {item}`), `ITEM_KIT_PROMPT_PICK_UP_EITHER`
+(`{Primary} or {interact} to pick up the {item}`) and, in removal mode, `ITEM_KIT_PROMPT_REMOVAL_LOOSE`
+(`{Remove_mode}: leave removal mode, then {primary} to pick up the {item}`).
+
 **Multiplayer.** Only the peer with multiplayer authority over an `ItemCarrier` reacts to input and runs its
 per-step work (aim prompt, placement ghost, throw charge), so remote players' carriers ignore your keys. Give each
 player's carrier to its owning peer (`carrier.set_multiplayer_authority(peer_id)`, or set it on the player node
@@ -122,6 +144,7 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `item_kit/bridges/impossible_portals` | `true` | Hook up to Impossible Portals when it's present |
 | `item_kit/input/*` | `item_kit_*` | Action names (above) |
 | `item_kit/interaction/removal_hold_time` | `0.75` | Seconds left mouse is held, in removal mode, to take an item off |
+| `item_kit/interaction/pick_up_with` | `"interact"` | Which verb picks up a loose item: `"interact"` (E, which also drops), `"primary"` (an empty-hand click; E is left to the game) or `"both"` (see [Controls](#controls-default-actions-added-at-run-time-only-if-your-input-map-lacks-them)); per carrier: `pick_up_with` |
 | `item_kit/placement/snap_enabled` | `true` | Placement snaps to placement hosts' mount points (each `ItemCarrier` can also turn it off: `snap_enabled`) |
 | `item_kit/placement/world_state` | `"FIXED"` | What placing an item in the world leaves it as, for definitions whose `placement_state` is `INHERIT`: `"FIXED"` or `"LOOSE"` (see [Loose placement](#loose-placement)) |
 
@@ -137,7 +160,7 @@ before the carrier is added). Offline every node is its own authority: single-pl
 | `ItemMountPoint` (Marker3D) | A fixed spot a placement host takes items at: `accepted_tags`, `rejected_tags`, `tag_match` (EXACT/PREFIX), `snap_radius`, `occupant`; `refusal(item)` (shown text), `refusal_reason(item)` (its key), `is_occupied()`, `snap_transform()` |
 | `ItemMountHost` (Node3D) | A ready-made placement host for a body's `ItemMountPoint`s: registers itself, snaps, mounts, takes items back off. `body`, `free_placement`, `mount_points()`, `mounted_items()`, `mount_item(item, point)`; stackable items stack on stackable items mounted on it (`ItemKit.stack_spot()`); override `can_remove()` to refuse removal |
 | `ItemInstance` | One item: `definition`, `state` (LOOSE/FIXED/HELD/ATTACHED/MOUNTED), `space`, `body`, `visual`, `host` (who owns it while MOUNTED, or null), `pinned` (a LOOSE item held still where it was set down on a wall or ceiling), `data` (yours, kept across rebuilds), `has_tag(tag)` (its definition's; false without one) |
-| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); `snap_enabled` (mount-point snapping on this carrier); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
+| `ItemCarrier` (Node) | The player's hands: `eye`, `reach`, throw and placement tuning; `held`, `take()`, `release()`, `drop_spot()`, `place_held()`, `pick_up_aimed()` (loose items only), `aimed_item()`, `gaze(distance, areas = false)` (`areas` true also hits `Area3D`s, such as a host's interaction areas, through portals and passages too); `snap_enabled` (mount-point snapping on this carrier); `pick_up_with`, `pick_up_mode()`, `pick_up_action()` (which verb picks up); removal mode: `removing`, `set_removing()`, `removal_progress`, `removal_hold_time`, `take_off(item)`; signals `prompt_changed`, `removal_mode_changed`, `removal_progress_changed`, `item_removed_by_hand`. Input and per-step work only on its multiplayer authority. Override `carrier_space()`, `eye_transform()`, `can_use_hands()`, `ghost_owner()` when needed |
 | `ItemRay` (static) | `cast`/`trace`/`trace_through` through passages; each takes `areas := false` (last) to hit `Area3D`s as well as bodies |
 | `ItemSpace` | A physics space items can be in. You need one only for a level part simulated in its own `World3D`. `cast(from, to, exclude, mask, areas)` takes and returns the space's own coordinates (mapped through `body_parent`'s global transform; `space_to_world()` / `hit_in_space(hit, xf)` do it). Overriding `cast()`? Keep that signature and honour `areas` (`collide_with_areas`) |
 | `ItemPassage` | An opening rays and drops go through (`crossing`, `extra_hit`, `step`). Impossible Portals' portals are one (`ItemPortalPassage`) |
@@ -573,6 +596,7 @@ error or warning mentioning portals or travelers.
 | `loose_placement_check` | Loose placement through the carrier's controls: a `LOOSE` definition and the `LOOSE` project default set an item down loose at the ghost's transform on the floor (E picks it up); a wall sign and a ceiling lamp stay pinned for 3 s (a thrown crate too) and E picks them up, dropped they fall; on a fixed shelf a separate loose body; `FIXED` default and `FIXED` definitions unchanged; placing on loose and pinned items refused; `set_pinned()`, kept across `move_to_space()` and group rebuilds, cleared by `drop()`; a host still takes a `LOOSE` item |
 | `carrier_check` | A `CharacterBody3D` adopting `ItemCarrier`, driven by input events (E leaves a fixed item where it is); with a multiplayer peer, a carrier owned by another peer ignores input and per-step work |
 | `removal_check` | Removal mode through the viewport's input: off, E takes loose items only and the game sees left mouse; on, the game doesn't; hold progress, early release and looking away cancel; fixed (with what's on it), attached and host-mounted items come off; a host's refusal is the prompt; `remove_item()` false keeps it; right mouse and a full hand leave the mode; another peer's carrier ignores F; `tag_item_nodes()`, spots on mounted items, a mounted group's member |
+| `pick_up_with_check` | Picking up with left mouse (#39) through the viewport's input, next to a game node listening for E and left mouse: by default E picks up and a click doesn't; with `primary` (the setting) and `both` (the carrier's override) an empty-hand click picks up (the game sees neither its press nor its release, and holding it neither drops nor throws), then a click drops, a hold throws, a placement click places, a click on a loose group's member takes the group; prompts show the click; `primary`: E does nothing and the game sees it; `both`: E picks up and drops; removal mode keeps left mouse (an empty-hand click on a loose crate doesn't pick up; a hold still takes a fixed one off); the override beats the setting; another peer's carrier ignores the click. Negative controls: clicks on a fixed crate or at nothing pick nothing up and reach the game; an unknown value is `interact` |
 | `stack_check` | Stacking (#34) through the carrier's controls: a second tyre aimed off-centre at a fixed, turned tyre snaps centred and lined up (stack prompt, ghost there) and attaches; a third aimed at the bottom climbs to the top; R turns it about the column; onto a loose item set down loose as separate bodies that settle still where put, E takes the top one; a LOOSE-placement tyre on a fixed one is its own loose body; an `ItemMountHost`'s mounted tyre takes an attached stack, and a host of its own returns `stack_spot()` from `snap_spot()` (turned by `hit.turn`). Negative controls: non-stackable held item or target, non-matching and empty `stack_tags`, snap toggle off, pinned target, a loose item on its side, blocked spot, rule vetoes, a mounted crate |
 | `i18n_check` | No user-facing string literals in the addon's code (a scan with an allowlist), every key used is in the language file and every key in it is used; representative prompts and reasons byte-identical to the English before localization; a test French file translates every kit key and every sample; project translations translate a host's key, `[key, args]` reasons from a rule, `can_remove()` and `snap_spot()`, and an item name that's a key, and override a kit key; the CSV is kept, not imported |
 | `bindings_check` | Bound-key prompts: every carrier prompt on keyboard (byte-identical English), Xbox, PlayStation and an unknown pad, and in French; placeholders of kit verbs and a game's own actions, held forms, capitals; labels for wheel, right click, Ctrl+key, a keycode-only key, triggers, sticks, unnamed buttons; rebinding (and the carrier's own prompt following it); the last-used device from events and the tracker node; pad families from names, GUIDs and vendor ids, and the override; glyph table, generic fallback and hook |
