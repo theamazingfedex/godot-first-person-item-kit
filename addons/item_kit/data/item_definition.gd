@@ -34,6 +34,13 @@ extends Resource
 ## against it.
 enum Attach { FLOOR, WALL, CEILING }
 
+## What placement mode leaves the item as, when it's placed in the world
+## (not on a placement host): INHERIT uses the project setting
+## item_kit/placement/world_state (FIXED unless the project changes it);
+## LOOSE sets it down as a loose body E picks up again; FIXED fixes it in
+## place (taken back with removal mode).
+enum PlacementState { INHERIT, LOOSE, FIXED }
+
 ## What the game calls it ("crate", "traffic cone"). Shown through the
 ## translations (ItemKitText.item_name()), so it may be a key ("ITEM_CRATE").
 @export var display_name := ""
@@ -46,6 +53,10 @@ enum Attach { FLOOR, WALL, CEILING }
 		reset_cache()
 ## Which surfaces it goes on.
 @export var attach: Attach = Attach.FLOOR
+## What placing it in the world leaves it as (see PlacementState): INHERIT
+## follows the project setting item_kit/placement/world_state. Placing on a
+## placement host (a vehicle's mount) is up to the host either way.
+@export var placement_state: PlacementState = PlacementState.INHERIT
 ## Mass in kg when it's a loose physics object.
 @export_range(0.1, 2000.0, 0.1, "or_greater") var mass := 10.0
 ## May only be in the game's restricted space (in gd-playground, inside the

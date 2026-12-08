@@ -95,6 +95,7 @@ class WordTrait extends ItemTrait:
 const ENGLISH := {
 	prompt_drop = "Click to drop, hold to throw the crate   |   F: place it",
 	prompt_place = "Click to place the crate   |   R: turn   |   G: grid",
+	prompt_set_down = "Click to set the crate down   |   R: turn   |   G: grid",
 	prompt_mount = "Click to mount the crate here",
 	prompt_pick_up = "E: pick up the crate",
 	prompt_removal_hint = "F, then hold click: take the crate off",
@@ -126,6 +127,7 @@ const ENGLISH := {
 const FRENCH := {
 	prompt_drop = "Clic : lâcher, maintenir : lancer crate   |   F : le poser",
 	prompt_place = "Clic : poser crate   |   R : tourner   |   G : grille",
+	prompt_set_down = "Clic : déposer crate   |   R : tourner   |   G : grille",
 	prompt_mount = "Clic : monter crate ici",
 	prompt_pick_up = "E : ramasser crate",
 	prompt_removal_hint = "F, puis maintenir le clic : retirer crate",
@@ -419,6 +421,11 @@ func _samples() -> Dictionary:
 	_carrier._spot = {}
 	_carrier._update_prompt()
 	s.prompt_place = _carrier.prompt
+	# Loose placement (#32): the project default set to LOOSE.
+	ProjectSettings.set_setting("item_kit/placement/world_state", "LOOSE")
+	_carrier._update_prompt()
+	s.prompt_set_down = _carrier.prompt
+	ProjectSettings.set_setting("item_kit/placement/world_state", null)
 	_carrier._spot = {valid = true, snap = _taken_point}
 	_carrier._update_prompt()
 	s.prompt_mount = _carrier.prompt
