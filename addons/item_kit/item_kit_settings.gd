@@ -31,6 +31,10 @@ static var DEFAULTS := {
 	"bridges/impossible_portals": true,
 	# How long primary is held on an item, in removal mode, to take it off (s).
 	"interaction/removal_hold_time": 0.75,
+	# Which verb picks up a loose item: "interact" (E; it also drops),
+	# "primary" (a click with an empty hand; E is left to the game) or "both"
+	# (either picks up; E still drops). Each ItemCarrier can override it.
+	"interaction/pick_up_with": "interact",
 	# Placement snaps items to placement hosts' points (ItemMountPoint) when
 	# the ghost comes near one. Each ItemCarrier can also turn it off.
 	"placement/snap_enabled": true,
@@ -145,6 +149,9 @@ static func register_in_editor() -> void:
 		elif key == "placement/world_state":
 			info.hint = PROPERTY_HINT_ENUM
 			info.hint_string = "FIXED,LOOSE"
+		elif key == "interaction/pick_up_with":
+			info.hint = PROPERTY_HINT_ENUM
+			info.hint_string = "interact,primary,both"
 		elif key.begins_with("physics/"):
 			info.hint = PROPERTY_HINT_LAYERS_3D_PHYSICS
 		ProjectSettings.add_property_info(info)

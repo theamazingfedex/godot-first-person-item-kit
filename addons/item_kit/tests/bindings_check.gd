@@ -35,6 +35,9 @@ const KEYBOARD := {
 	removal_mode = "Removal mode: hold click on something to take it off   |   F: done",
 	removal_pick_up = "E: pick up the crate   |   F: leave removal mode",
 	removal_take = "Hold click to take the crate off   |   F: done",
+	pick_up_primary = "Click to pick up the crate",
+	pick_up_either = "Click or E to pick up the crate",
+	removal_loose = "F: leave removal mode, then click to pick up the crate",
 }
 const XBOX := {
 	drop = "RB to drop, hold to throw the crate   |   Y: place it",
@@ -46,6 +49,9 @@ const XBOX := {
 	removal_mode = "Removal mode: hold RB on something to take it off   |   Y: done",
 	removal_pick_up = "X: pick up the crate   |   Y: leave removal mode",
 	removal_take = "Hold RB to take the crate off   |   Y: done",
+	pick_up_primary = "RB to pick up the crate",
+	pick_up_either = "RB or X to pick up the crate",
+	removal_loose = "Y: leave removal mode, then RB to pick up the crate",
 }
 const PLAYSTATION := {
 	drop = "R1 to drop, hold to throw the crate   |   Triangle: place it",
@@ -57,6 +63,9 @@ const PLAYSTATION := {
 	removal_mode = "Removal mode: hold R1 on something to take it off   |   Triangle: done",
 	removal_pick_up = "Square: pick up the crate   |   Triangle: leave removal mode",
 	removal_take = "Hold R1 to take the crate off   |   Triangle: done",
+	pick_up_primary = "R1 to pick up the crate",
+	pick_up_either = "R1 or Square to pick up the crate",
+	removal_loose = "Triangle: leave removal mode, then R1 to pick up the crate",
 }
 const GENERIC := {
 	drop = "Right bumper to drop, hold to throw the crate   |   Top button: place it",
@@ -68,6 +77,9 @@ const GENERIC := {
 	removal_mode = "Removal mode: hold right bumper on something to take it off   |   Top button: done",
 	removal_pick_up = "Left button: pick up the crate   |   Top button: leave removal mode",
 	removal_take = "Hold right bumper to take the crate off   |   Top button: done",
+	pick_up_primary = "Right bumper to pick up the crate",
+	pick_up_either = "Right bumper or left button to pick up the crate",
+	removal_loose = "Top button: leave removal mode, then right bumper to pick up the crate",
 }
 const FRENCH_KEYBOARD := {
 	drop = "Clic : lâcher, maintenir : lancer crate   |   F : le poser",
@@ -77,6 +89,9 @@ const FRENCH_KEYBOARD := {
 	removal_hint = "F, puis maintenir le clic : retirer crate",
 	removal_mode = "Mode retrait : maintenir le clic sur un objet pour le retirer   |   F : terminé",
 	removal_take = "Maintenir le clic pour retirer crate   |   F : terminé",
+	pick_up_primary = "Clic : ramasser crate",
+	pick_up_either = "Clic ou E : ramasser crate",
+	removal_loose = "F : quitter le mode retrait, puis clic : ramasser crate",
 }
 const FRENCH_PLAYSTATION := {
 	drop = "R1 : lâcher, maintenir : lancer crate   |   Triangle : le poser",
@@ -85,6 +100,8 @@ const FRENCH_PLAYSTATION := {
 	pick_up = "Carré : ramasser crate",
 	removal_hint = "Triangle, puis maintenir R1 : retirer crate",
 	removal_take = "Maintenir R1 pour retirer crate   |   Triangle : terminé",
+	pick_up_primary = "R1 : ramasser crate",
+	pick_up_either = "R1 ou Carré : ramasser crate",
 }
 
 var bad := 0
@@ -223,6 +240,15 @@ func _prompts() -> Dictionary:
 	s.removal_pick_up = _carrier._empty_hand_prompt(_loose)
 	s.removal_take = _carrier._empty_hand_prompt(_fixed)
 	_carrier.removing = false
+	# Picking up with primary (#39).
+	_carrier.pick_up_with = "primary"
+	s.pick_up_primary = _carrier._empty_hand_prompt(_loose)
+	_carrier.removing = true
+	s.removal_loose = _carrier._empty_hand_prompt(_loose)
+	_carrier.removing = false
+	_carrier.pick_up_with = "both"
+	s.pick_up_either = _carrier._empty_hand_prompt(_loose)
+	_carrier.pick_up_with = "inherit"
 	return s
 
 

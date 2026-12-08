@@ -260,7 +260,18 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   `_update_spot` uses `ItemRay.trace` (same hit as `cast`), adds `ray_from` (= `trace.through * eye`) and, toggle
   off, `snap_off` to the hit; on a miss it asks `kit.snap_spot_for(held, {position = trace.end, space, through,
   ray_from})` (an empty mount in mid-air), else no spot as before. Snapped valid prompt: "Click to mount the X here". Input: interact (E) pick up LOOSE / drop; primary (LMB) click = drop,
-  hold > `throw_hold_time` then release = charged throw; place_mode (F); place_rotate (R, quarter turn);
+  hold > `throw_hold_time` then release = charged throw; **pick-up verb (#39)**: `pick_up_with` export
+  (`@export_enum` String "inherit"/""/"interact"/"primary"/"both") else setting `interaction/pick_up_with`;
+  `pick_up_mode()` normalizes (strip, lower, unknown → "interact"); `pick_up_action()` = primary action for
+  primary/both, else interact. In `_unhandled_input`: mode "primary" skips the interact branch entirely (E neither
+  picks up nor drops, never `set_input_as_handled`); in the primary-press branch, after placing / held, an empty hand
+  with mode ≠ interact calls `pick_up_aimed()`; on success `_pick_up_press = true`, `_primary_down = false`, event
+  handled. While `_pick_up_press`, non-press primary events (its release, key echo) are consumed first in the chain and
+  the release clears it; any new primary press clears it first (a lost release can't eat a click). A click that picks
+  nothing up stays unhandled (the game's doors). Removal branch sits before the pick-up branch, so removal mode keeps
+  primary. Prompts: `_pick_up_prompt_key()` → `ITEM_KIT_PROMPT_PICK_UP` / `_PICK_UP_PRIMARY` / `_PICK_UP_EITHER`;
+  removal mode on a loose item: `_REMOVAL_PICK_UP` (E), or `_REMOVAL_LOOSE` in "primary" mode. Kept in the
+  carrier's input/prompt layer only (no kit change); place_mode (F); place_rotate (R, quarter turn);
   place_further/closer (wheel); place_grid (G); place_cancel (RMB, also leaves removal mode). remove_mode (F too:
   checked first with `held == null`, so F while holding stays place_mode): removal mode `removing`; while on (or while
   the press that started a hold is down, `_removal_press`) primary press/release go to the removal hold and are
@@ -356,7 +367,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 `physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
 place_further, place_closer, place_grid, place_cancel, remove_mode}` = action **names** (`item_kit_*`; remove_mode
 also F) · `input/joypad_defaults` true (added actions also get their pad button) · `interaction/removal_hold_time`
-0.75 · `placement/snap_enabled` true · `placement/world_state` `"FIXED"` (String, editor enum hint `FIXED,LOOSE`). Missing actions are added
+0.75 · `interaction/pick_up_with` `"interact"` (String, enum hint `interact,primary,both`) · `placement/snap_enabled` true · `placement/world_state` `"FIXED"` (String, editor enum hint `FIXED,LOOSE`). Missing actions are added
 to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
 `DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
 
@@ -439,6 +450,11 @@ tracker; families from names/GUIDs/vendor ids; glyphs), `loose_placement` (#32, 
 project-default LOOSE floor placement at the ghost's transform then E; wall/ceiling pinned 3 s incl. a thrown crate, E,
 dropped falls; LOOSE on a fixed shelf = own body; FIXED default/definition unchanged; on loose/pinned refused;
 `set_pinned`, kept by `move_to_space`/group rebuild, cleared by `drop`; host still takes a LOOSE item),
+`pick_up_with_check` (#39, coroutine with `await physics_frame`, input via `root.push_input` + a `_Listener` for
+interact/primary: default E vs click; "primary" (setting) and "both" (override) full click cycle, pick-up press and
+release consumed, held release past throw_hold_time no drop/throw, drop/throw/place, loose group, removal mode keeps
+primary, override vs setting, unknown → interact, authority; aim at clear floor before place_mode: the 2.5 m
+placement ray must reach the floor),
 `stack_check` (#34: carrier fixed column of 3 off-centre aim, climb from the bottom, R turn, ghost at spot; loose stack
 on a loose rack (tag match) settles 90 frames, E takes the top; LOOSE-placement on FIXED = own body; ItemMountHost
 mounted tyre stack (attach, climb, take_off top); RefCounted host returning `stack_spot()` turned by `hit.turn`;
