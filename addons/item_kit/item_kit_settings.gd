@@ -34,6 +34,10 @@ static var DEFAULTS := {
 	# Placement snaps items to placement hosts' points (ItemMountPoint) when
 	# the ghost comes near one. Each ItemCarrier can also turn it off.
 	"placement/snap_enabled": true,
+	# What placing an item in the world (not on a placement host) leaves it
+	# as, for items whose definition says INHERIT: "FIXED" (fixed in place,
+	# taken back with removal mode) or "LOOSE" (set down as a loose body).
+	"placement/world_state": "FIXED",
 	# Action names of the verbs.
 	"input/interact": "item_kit_interact",
 	"input/primary": "item_kit_primary",
@@ -138,6 +142,9 @@ static func register_in_editor() -> void:
 		if key == "visuals/builder_script":
 			info.hint = PROPERTY_HINT_FILE
 			info.hint_string = "*.gd"
+		elif key == "placement/world_state":
+			info.hint = PROPERTY_HINT_ENUM
+			info.hint_string = "FIXED,LOOSE"
 		elif key.begins_with("physics/"):
 			info.hint = PROPERTY_HINT_LAYERS_3D_PHYSICS
 		ProjectSettings.add_property_info(info)

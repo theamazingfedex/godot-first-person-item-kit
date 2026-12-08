@@ -68,6 +68,9 @@ const HELD_CLEAR_RADIUS := 0.27
 const ITEM_META := &"item"
 # The meta on visuals the kit moves with their bodies (separate spaces).
 const _FOLLOW_META := &"item_kit_follow"
+# A surface whose normal's up part is above this is floor-like (the floor
+# test of placement_math.surface_ok()).
+const _FLOOR_LIKE := 0.7
 
 ## The scene's own physics space.
 var root_space: ItemSpace
@@ -346,6 +349,7 @@ func pick_up(item: ItemInstance, hand: Node3D) -> void:
 ## `velocity` (in that space's coordinates).
 func drop(item: ItemInstance, t: Transform3D, velocity := Vector3.ZERO, space: ItemSpace = null,
 		spin := Vector3.ZERO) -> void:
+	item.pinned = false
 	_kit_build(item, State.LOOSE, space if space != null else root_space, t, velocity, spin)
 	item_dropped.emit(item)
 
@@ -362,11 +366,22 @@ func throw(item: ItemInstance, t: Transform3D, velocity: Vector3, space: ItemSpa
 ## (`spot.host`), the host's place_item(item, spot) takes it instead; if it
 ## refuses, the item is left as it was (in the hand) and item_placed doesn't
 ## fire.
+## Items that place loose (places_loose(): the definition's placement_state,
+## or the project setting item_kit/placement/world_state) are set down
+## instead: a LOOSE body at the spot, not moving, never attached (on a fixed
+## item it rests on it as its own body). On a wall or a ceiling
+## (loose_spot_pins()) it's pinned there (ItemInstance.pinned): frozen
+## until it's picked up.
 func place(item: ItemInstance, spot: Dictionary) -> void:
 	var host: Object = spot.get("host")
 	if host != null:
 		if is_instance_valid(host) and host.has_method(&"place_item") and host.call(&"place_item", item, spot):
 			item_placed.emit(item)
+		return
+	if places_loose(item, spot):
+		item.pinned = loose_spot_pins(item, spot)
+		_kit_build(item, State.LOOSE, spot.get("space", root_space), spot.transform)
+		item_placed.emit(item)
 		return
 	var on: ItemInstance = spot.get("parent")
 	if on != null:
@@ -374,6 +389,53 @@ func place(item: ItemInstance, spot: Dictionary) -> void:
 	else:
 		_kit_build(item, State.FIXED, spot.space, spot.transform)
 	item_placed.emit(item)
+
+
+## What placing `item` (a group: its root's definition decides) in the world
+## leaves it as, State.LOOSE or State.FIXED: its definition's
+## placement_state, or for INHERIT the project setting
+## item_kit/placement/world_state ("LOOSE"; anything else is FIXED).
+## Override to decide per item at run time.
+func placement_state_for(item: ItemInstance) -> State:
+	var def := root_of(item).definition
+	if def != null:
+		match def.placement_state:
+			ItemDefinition.PlacementState.LOOSE:
+				return State.LOOSE
+			ItemDefinition.PlacementState.FIXED:
+				return State.FIXED
+	var setting := str(ItemKitSettings.value("placement/world_state")).strip_edges().to_upper()
+	return State.LOOSE if setting == "LOOSE" else State.FIXED
+
+
+## Whether place() sets `item` down loose at `spot` rather than fixing it:
+## the spot has no placement host (a host always decides itself) and
+## placement_state_for(item) is LOOSE. The carrier's prompt asks this too.
+func places_loose(item: ItemInstance, spot: Dictionary) -> bool:
+	return spot.get("host") == null and placement_state_for(item) == State.LOOSE
+
+
+## Whether an item set down loose at `spot` is pinned there (see
+## ItemInstance.pinned) rather than left to settle: true unless the spot's
+## surface is floor-like (its normal, in surface_frame() of the spot's hit,
+## points up as a floor's does), so an item set on a wall or a ceiling stays
+## where it was put. Override to choose otherwise.
+func loose_spot_pins(_item: ItemInstance, spot: Dictionary) -> bool:
+	var n: Vector3 = spot.get("normal", Vector3.UP)
+	var hit: Dictionary = spot.get("hit", {})
+	var frame := surface_frame(hit) if not hit.is_empty() else Basis.IDENTITY
+	return (frame.inverse() * n).normalized().y <= _FLOOR_LIKE
+
+
+## Pins a LOOSE group where it is (its body frozen; E still picks it up) or
+## lets it go (`on` false: it falls or settles). For save loads: spawn it,
+## then pin it. No effect on an item that isn't a LOOSE root.
+func set_pinned(item: ItemInstance, on: bool) -> void:
+	if item == null or item.parent != null or item.state != State.LOOSE:
+		return
+	item.pinned = on
+	if item.body is RigidBody3D:
+		_kit_pin_body(item.body as RigidBody3D, on)
 
 
 ## Mounts a group on a moving part of something in `space` (default: the
@@ -490,7 +552,7 @@ func detach(item: ItemInstance) -> void:
 ## hit's `through` maps them across passages); `turn` turns it about the
 ## surface's normal; `grid` > 0 snaps it to a grid of that size from
 ## `grid_origin` (in the hit's space). On a fixed item, `parent` is that item
-## (placing attaches to it). Otherwise, on a placement host's body (see
+## (placing attaches to it, unless the item places loose: places_loose()). Otherwise, on a placement host's body (see
 ## add_placement_host()), `host` is that host and `local_transform` the
 ## spot in its body's frame (`transform` stays in the space's coordinates);
 ## the host's accepts_placement() runs after the rules. `hit` is the hit
@@ -1222,6 +1284,8 @@ func _set_group_state(root: ItemInstance, state: State, space: ItemSpace) -> voi
 		m.space = space
 		if m.state != State.MOUNTED:
 			m.host = null
+		if m.state != State.LOOSE:
+			m.pinned = false
 	root.carrier = null
 
 
@@ -1271,6 +1335,8 @@ func _kit_build(root: ItemInstance, state: State, space: ItemSpace, t: Transform
 		var rigid := new_group_rigid_body(root)
 		rigid.linear_velocity = velocity
 		rigid.angular_velocity = spin
+		if root.pinned:
+			_kit_pin_body(rigid, true)
 		body = rigid
 	else:
 		body = StaticBody3D.new()
@@ -1292,6 +1358,16 @@ func _kit_build(root: ItemInstance, state: State, space: ItemSpace, t: Transform
 	body.reset_physics_interpolation()
 	if state == State.LOOSE:
 		loose_body_built.emit(root, body as RigidBody3D)
+
+
+# Freezes a loose body where it is (static: bumps don't move it), or lets
+# it go.
+static func _kit_pin_body(body: RigidBody3D, on: bool) -> void:
+	body.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	body.freeze = on
+	if on:
+		body.linear_velocity = Vector3.ZERO
+		body.angular_velocity = Vector3.ZERO
 
 
 func _kit_clear(root: ItemInstance) -> void:

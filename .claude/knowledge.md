@@ -29,7 +29,8 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 
 - **`ItemDefinition`** (Resource): `display_name`, `category`, `scene` *or* `generator`, `attach` (FLOOR/WALL/CEILING),
   `mass`, `room_only`, `unique_per_vehicle`, `spawnable`, `traits: Array[ItemTrait]`, `tags: Array[StringName]`,
-  `also_on_walls`, `id_override`.
+  `also_on_walls`, `id_override`, `placement_state` (#32: `PlacementState` INHERIT (default)/LOOSE/FIXED; see Loose
+  placement below; default omitted from `.tres`, so old files load as INHERIT).
   `tags`: flat, case-sensitive labels for other add-ons to match items by without depending on trait scripts
   (godot-modular-vehicles mount points read them duck-typed); `has_tag(tag)`, `has_any_tag(tags)` (false for an empty
   list); `ItemInstance.has_tag(tag)` delegates (false with no definition). Default empty, so old `.tres` load unchanged.
@@ -61,7 +62,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 - **`ItemInstance`** (RefCounted): `definition`, `has_tag(tag)`, `state` (`LOOSE` RigidBody3D, `FIXED`
   StaticBody3D, `HELD` visual under a hand, `ATTACHED` member of another group, `MOUNTED` host-defined), `space`, `body`, `visual`, `carrier`
   (hand), `host` (owner while MOUNTED: given to `mount`/`spawn_mounted`; `_set_group_state` clears it for any
-  non-MOUNTED state, `remove()` clears it), `data` (host state kept across rebuilds), groups: `parent`, `rel`, `children`. **Nodes are rebuilt on every
+  non-MOUNTED state, `remove()` clears it), `data` (host state kept across rebuilds), `pinned` (#32, see Loose placement), groups: `parent`, `rel`, `children`. **Nodes are rebuilt on every
   state change: keep the ItemInstance, never the nodes.**
 - **Groups:** an item placed on a FIXED item attaches to it. The root owns one body (every member's shapes, each shape
   tagged with meta `item` = its member; total mass) and one visual. Picking up a member detaches it (with what's on it)
@@ -73,6 +74,20 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `spawn_mounted(kind, space=null, values={}, host=null)`, `pick_up(item, hand)`, `mount(item, space=null, host=null)`,
     `drop(item, t, velocity, space, spin)`, `throw(...)` (= drop + `item_thrown`), `place(item, spot)` (attaches if
     `spot.parent`; hands to `spot.host` if set), `attach`, `detach`, `remove`, `move_to_space(item, space, t, velocity, spin)`.
+  - Loose placement (#32): `place()` with no `spot.host` and `places_loose(item, spot)` (= no host and
+    `placement_state_for(item) == LOOSE`: the root's `definition.placement_state`, INHERIT → setting
+    `placement/world_state`, `"LOOSE"` case/space-insensitive, anything else FIXED) sets `item.pinned =
+    loose_spot_pins(item, spot)` and `_kit_build(LOOSE, spot.space, spot.transform)` (velocity 0), ignoring
+    `spot.parent` (on a FIXED shelf: its own body, not attached), emits `item_placed`. `loose_spot_pins`: spot normal
+    in `surface_frame(spot.hit)` has y <= 0.7 (`_FLOOR_LIKE`, surface_ok's floor test) → wall/ceiling → pinned.
+    **Pinned** = still LOOSE (E's loose-only rule, removal says "isn't on anything") but `_kit_build` freezes the
+    RigidBody3D (`_kit_pin_body`: `FREEZE_MODE_STATIC`, velocities zeroed). `_set_group_state` clears `pinned` for
+    any member not LOOSE (pick_up/mount/attach/place FIXED); `drop()`/`throw()` clear it; `_kit_rebuild` and
+    `move_to_space` keep it. `set_pinned(item, on)` (LOOSE roots only; freezes the existing body) for save loads; the
+    kit has no save system. Spots on a pinned item are refused as on any LOOSE item; it's on the item layer, so
+    `fits()` counts it. IP's Traveler is still added (`loose_body_built`) and skips frozen bodies itself.
+    Carrier prompt: `ITEM_KIT_PROMPT_SET_DOWN` when `kit.places_loose(held, _spot)` (after the invalid and snap
+    cases). Host placement, snapping and the ghost are unchanged.
   - MOUNTED: `mount()` detaches/clears the group (frees body + visual), sets `MOUNTED` + `space` (members ATTACHED),
     keeps it in `items`, and makes the `ItemCarrier` holding it (found by walking up from the hand,
     `_kit_carrier_holding`) drop `held` and `set_placing(false)`. **The kit builds no nodes for MOUNTED** (the host
@@ -314,7 +329,7 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 `physics/interact_mask` 5 · `bridges/impossible_portals` true · `input/{interact, primary, place_mode, place_rotate,
 place_further, place_closer, place_grid, place_cancel, remove_mode}` = action **names** (`item_kit_*`; remove_mode
 also F) · `input/joypad_defaults` true (added actions also get their pad button) · `interaction/removal_hold_time`
-0.75 · `placement/snap_enabled` true. Missing actions are added
+0.75 · `placement/snap_enabled` true · `placement/world_state` `"FIXED"` (String, editor enum hint `FIXED,LOOSE`). Missing actions are added
 to the running `InputMap` only, never to `project.godot`; a project's own action of that name always wins.
 `DEFAULTS` is a `static var` (a `PackedStringArray(...)` isn't a constant expression).
 
@@ -393,7 +408,11 @@ cancels, authority, `tag_item_nodes`, mounted-group member), `bindings` (#25: ev
 (byte-identical), Xbox, PlayStation, unknown pad (`pad_family_override`; no real pad headless) and French; labels of
 kit/game actions, wheel, right click, Ctrl+key, keycode-only, trigger/stick/unnamed button; rebinding, also through
 the carrier's own `_physics_process` + `prompt_changed`; device from `note_event` and from `root.push_input` via the
-tracker; families from names/GUIDs/vendor ids; glyphs), `portal_bridge`, `demo`.
+tracker; families from names/GUIDs/vendor ids; glyphs), `loose_placement` (#32, carrier input: per-definition and
+project-default LOOSE floor placement at the ghost's transform then E; wall/ceiling pinned 3 s incl. a thrown crate, E,
+dropped falls; LOOSE on a fixed shelf = own body; FIXED default/definition unchanged; on loose/pinned refused;
+`set_pinned`, kept by `move_to_space`/group rebuild, cleared by `drop`; host still takes a LOOSE item),
+`portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
 
