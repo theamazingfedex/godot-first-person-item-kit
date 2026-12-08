@@ -411,8 +411,15 @@ func placement_state_for(item: ItemInstance) -> State:
 ## Whether place() sets `item` down loose at `spot` rather than fixing it:
 ## the spot has no placement host (a host always decides itself) and
 ## placement_state_for(item) is LOOSE. The carrier's prompt asks this too.
+## Stacked on a loose item (stack_spot()), it's always set down loose (as its
+## own body on top), whatever its placement_state.
 func places_loose(item: ItemInstance, spot: Dictionary) -> bool:
-	return spot.get("host") == null and placement_state_for(item) == State.LOOSE
+	if spot.get("host") != null:
+		return false
+	var on: Variant = spot.get("stack")
+	if on is ItemInstance and root_of(on).state == State.LOOSE:
+		return true
+	return placement_state_for(item) == State.LOOSE
 
 
 ## Whether an item set down loose at `spot` is pinned there (see
@@ -567,11 +574,22 @@ func detach(item: ItemInstance) -> void:
 ## surface spot is refused too (aiming at the host's body or the point's
 ## occupant), so it explains why; a valid surface spot near a mount (the
 ## floor past a vehicle) wins over it.
+## Stacking (#34) comes next: a stackable item aimed at a placed (FIXED,
+## ATTACHED or LOOSE, not pinned) stackable item that takes it snaps
+## centred on top (stack_spot(), `turn` about the stack axis; grid ignored);
+## a refused stack spot (in the way, a rule) is returned only when the
+## surface spot is refused too. Items mounted on a host stack through the
+## host's snap_spot() instead.
 func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Vector3, turn := 0.0,
 		grid := 0.0, grid_origin := Vector3.ZERO) -> Dictionary:
+	if turn != 0.0 and not hit.has("turn"):
+		hit = hit.merged({turn = turn})
 	var snapped := snap_spot_for(item, hit)
 	if not snapped.is_empty() and snapped.valid:
 		return snapped
+	var stacked := _kit_world_stack(item, hit, turn)
+	if not stacked.is_empty() and stacked.valid:
+		return stacked
 	var def := item.definition
 	var space: ItemSpace = hit.get("space", root_space)
 	var through: Transform3D = hit.get("through", Transform3D.IDENTITY)
@@ -618,7 +636,152 @@ func spot_for(item: ItemInstance, hit: Dictionary, forward: Vector3, up_hint: Ve
 	spot.valid = spot.reason_key.is_empty()
 	if not spot.valid and not snapped.is_empty():
 		return snapped
+	if not spot.valid and not stacked.is_empty():
+		return stacked
 	return spot
+
+
+## The spot `item` (a held stackable group: its root's definition counts)
+## snaps to stacked on the stackable item a hit is on (see
+## ItemDefinition.stackable, stack_tags), or {} for no stack. A host's
+## snap_spot() may return it as is (a vehicle carrying spare tyres): for an
+## item mounted on a host, `host` is that host (its ItemInstance.host).
+## The stack is followed up to its top first (aiming at any item in a
+## column stacks on the topmost), through stackable items resting on each
+## other's top face. {} when: the item isn't stackable; the hit isn't on an
+## item; the top item isn't stackable or its stack_tags don't take the item;
+## it's held, pinned (see ItemInstance.pinned: nothing stacks on an item
+## pinned to a wall or a ceiling), or mounted without a host; or the result
+## would be set down loose (on a loose item, or an item that places loose)
+## with the stack axis not pointing up (it would slide off).
+## The spot: {transform (centred on top: ItemDefinition.stack_axis lined up
+## with the lower item's, turned like it plus `hit.turn` (radians, about
+## the stack axis; default 0)), normal (the stack axis), space, through,
+## parent (the item below if its group is FIXED: place() attaches to it,
+## unless the item places loose), host, hit, snap and stack (the item
+## below), local_transform (on a host), valid, reason, reason_key,
+## reason_args}. Refused only when something is in the way (fits()); the
+## rules (add_rule()) aren't run here (spot_for() and snap_spot_for() run
+## them).
+## The lower item's place comes from the collider hit (the kit's body, or
+## a host's node tagged with tag_item_nodes(), whose origin is the tagged
+## item's).
+func stack_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
+	if item == null or hit.is_empty():
+		return {}
+	var held := root_of(item)
+	var def := held.definition
+	if def == null or not def.stackable:
+		return {}
+	var on := item_from_hit(hit)
+	if on == null:
+		return {}
+	var space: ItemSpace = hit.get("space", root_space)
+	var on_t: Variant = _kit_member_transform(on, _kit_hit_collider(hit), space)
+	if on_t == null:
+		return {}
+	for i in _STACK_MAX_CLIMB:
+		var above := _kit_item_above(on, on_t, space, held)
+		if above.is_empty():
+			break
+		on = above[0]
+		on_t = above[1]
+	var group := root_of(on)
+	if group == held or group.state == State.HELD or group.pinned or on.definition == null \
+			or not on.definition.takes_on_stack(def):
+		return {}
+	var host: Object = null
+	if group.state == State.MOUNTED:
+		host = group.host
+		if host == null or not is_instance_valid(host):
+			return {}
+	var t := _PlacementMath.stack_transform(on.definition, on_t, def, float(hit.get("turn", 0.0)))
+	var axis := ((on_t as Transform3D).basis * on.definition.stack_direction()).normalized()
+	if host == null and (group.state == State.LOOSE or placement_state_for(held) == State.LOOSE) \
+			and (surface_frame(hit).inverse() * axis).normalized().y <= _FLOOR_LIKE:
+		return {}
+	var spot := {transform = t, normal = axis, space = space, through = hit.get("through", Transform3D.IDENTITY),
+		parent = on if group.state == State.FIXED else null, host = host, hit = hit, snap = on, stack = on,
+		valid = false, reason = "", reason_key = "", reason_args = {}}
+	var body := placement_host_body(host)
+	if body != null and body.is_inside_tree():
+		spot.local_transform = body.global_transform.affine_inverse() * space.space_to_world() * t
+	if not fits(held, space, t):
+		_kit_set_reason(spot, "ITEM_KIT_REASON_BLOCKED")
+	spot.valid = spot.reason_key.is_empty()
+	return spot
+
+
+# How many items up a stack stack_spot() follows at most.
+const _STACK_MAX_CLIMB := 64
+# How far past an item's top face stack_spot() looks for the next one (m).
+const _STACK_PROBE := 0.02
+
+
+# The stack spot spot_for() offers in the world (not on a host's item): {}
+# with snapping off, else stack_spot() turned by `turn`, rules run on it.
+func _kit_world_stack(item: ItemInstance, hit: Dictionary, turn: float) -> Dictionary:
+	if hit.get("snap_off", false) or not snapping_enabled():
+		return {}
+	var under := item_from_hit(hit)
+	if under == null or root_of(under).state not in [State.FIXED, State.LOOSE]:
+		return {}
+	var spot := stack_spot(item, hit.merged({turn = turn}, true))
+	if spot.is_empty() or spot.host != null:
+		return {}
+	spot.hit = hit
+	if spot.valid:
+		var ctx := {item = item, spot = spot, space = spot.space, hit = hit}
+		for rule in rules:
+			if _kit_set_reason(spot, rule.call(ctx)):
+				break
+		spot.valid = spot.reason_key.is_empty()
+	return spot
+
+
+func _kit_hit_collider(hit: Dictionary) -> Object:
+	var collider: Object = hit.get("collider")
+	if collider == null and hit.has("collider_id"):
+		collider = instance_from_id(hit.collider_id)
+	return collider if is_instance_valid(collider) else null
+
+
+# Where group member `m` is, in `space`'s coordinates, from the node a ray
+# or query found it by (its group's body, or a host's node tagged with
+# tag_item_nodes(), whose origin is the tagged item's). Null if unknown.
+func _kit_member_transform(m: ItemInstance, collider: Object, space: ItemSpace) -> Variant:
+	var group := root_of(m)
+	if is_instance_valid(group.body) and (collider == null or collider == group.body) \
+			and group.state in [State.LOOSE, State.FIXED]:
+		return group.body.transform * chain_of(m)
+	var node := collider as Node3D
+	if node == null or not node.is_inside_tree():
+		return null
+	var rel := chain_of(m)
+	var tagged: Variant = node.get_meta(ITEM_META) if node.has_meta(ITEM_META) else null
+	if tagged is ItemInstance and root_of(tagged) == group:
+		rel = chain_of(tagged).affine_inverse() * rel
+	return space.space_to_world().affine_inverse() * node.global_transform * rel
+
+
+# The stackable item resting on `on`'s top face (found just past the face's
+# middle), as [member, transform in space coordinates], or [].
+func _kit_item_above(on: ItemInstance, on_t: Transform3D, space: ItemSpace, held: ItemInstance) -> Array:
+	var state := space.space_state()
+	if state == null or on.definition == null:
+		return []
+	var axis := (on_t.basis * on.definition.stack_direction()).normalized()
+	var q := PhysicsPointQueryParameters3D.new()
+	q.position = space.space_to_world() * (on_t * _PlacementMath.stack_face(on.definition, true) + axis * _STACK_PROBE)
+	q.collision_mask = space.item_layer
+	for r in state.intersect_point(q, 8):
+		var m := item_from_hit(r)
+		if m == null or m == on or root_of(m) == held or m.definition == null or not m.definition.stackable:
+			continue
+		var mt: Variant = _kit_member_transform(m, r.get("collider"), space)
+		if mt != null:
+			return [m, mt]
+	return []
 
 
 ## Whether placement snaps to placement hosts' points (snap_spot_for()): the

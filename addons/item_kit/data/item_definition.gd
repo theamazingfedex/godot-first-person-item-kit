@@ -86,6 +86,17 @@ enum PlacementState { INHERIT, LOOSE, FIXED }
 ## The id, for a definition that has no file (made in code); empty uses the
 ## file name.
 @export var id_override: StringName = &""
+## May be stacked: snapped centred on top of a placed stackable item that
+## takes it (see stack_tags), and (with stack_tags) take others on top. Off:
+## it never snaps onto a stack, and nothing stacks on it.
+@export var stackable := false
+## The way a stack on it grows, in the item's own axes (default up, +Y).
+## A stacked item's own stack_axis is lined up with the one below's.
+@export var stack_axis := Vector3.UP
+## What may be stacked ON this item: an entry matches a held stackable item
+## whose id is the entry or that has the entry as one of its tags. Empty:
+## nothing stacks on it. For a stack of the same kind, list its own id.
+@export var stack_tags: Array[StringName] = []
 
 ## A copy's values (see above). Empty on the definition itself, which uses
 ## default_values().
@@ -135,6 +146,25 @@ func has_tag(tag: StringName) -> bool:
 func has_any_tag(wanted: Array[StringName]) -> bool:
 	for tag in wanted:
 		if tags.has(tag):
+			return true
+	return false
+
+
+## The way a stack on it grows, in its own axes: stack_axis normalized (+Y
+## if it's zero).
+func stack_direction() -> Vector3:
+	return stack_axis.normalized() if stack_axis.length_squared() > 1e-8 else Vector3.UP
+
+
+## Whether an item of kind `other` may be stacked on this one: both are
+## stackable and one of this one's stack_tags is `other`'s id or one of
+## its tags (an empty stack_tags takes nothing).
+func takes_on_stack(other: ItemDefinition) -> bool:
+	if not stackable or other == null or not other.stackable:
+		return false
+	var other_id := StringName(other.id)
+	for entry in stack_tags:
+		if entry == other_id or other.has_tag(entry):
 			return true
 	return false
 

@@ -142,6 +142,41 @@ static func snap_position_turned(def: ItemDefinition, snap_basis: Basis, basis: 
 	return s + shift - n * shift.dot(n) # along the surface only
 
 
+## The middle of an item's face at the end of its stack axis
+## (ItemDefinition.stack_direction()), item-local: `top` true is the face a
+## stack on it rests on, false the face it rests by. Across the axis it's
+## the middle of its outline (its corners' box).
+static func stack_face(def: ItemDefinition, top: bool) -> Vector3:
+	var axis := def.stack_direction()
+	var corners := def.corners()
+	if corners.is_empty():
+		return Vector3.ZERO
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	var along := -INF if top else INF
+	for c in corners:
+		low = low.min(c)
+		high = high.max(c)
+		along = maxf(along, c.dot(axis)) if top else minf(along, c.dot(axis))
+	var middle := (low + high) * 0.5
+	return middle - axis * middle.dot(axis) + axis * along
+
+
+## Where an item of kind `upper` goes stacked on an item of kind `lower` at
+## `lower_t`: its stack axis lined up with the lower one's, turned like the
+## lower one (plus `turn` about the stack axis), its bottom face's middle
+## on the lower's top face's middle (so its middle is half its extent along
+## the axis above that face).
+static func stack_transform(lower: ItemDefinition, lower_t: Transform3D, upper: ItemDefinition,
+		turn := 0.0) -> Transform3D:
+	var a := lower.stack_direction()
+	var b := upper.stack_direction()
+	var align := Basis(Quaternion(b, a)) if not b.is_equal_approx(a) else Basis.IDENTITY
+	var basis := lower_t.basis.orthonormalized() * Basis(a, turn) * align
+	var top := lower_t * stack_face(lower, true)
+	return Transform3D(basis, top - basis * stack_face(upper, false))
+
+
 ## A wall item's orientation on a wall whose surface faces `normal`.
 static func wall_basis(normal: Vector3) -> Basis:
 	return Basis(Vector3.UP.cross(normal), Vector3.UP, normal)

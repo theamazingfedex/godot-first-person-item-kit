@@ -479,6 +479,8 @@ func _update_spot() -> void:
 			return
 	else:
 		hit.ray_from = ray_from
+		# R's turn, for stacking (ItemKit.stack_spot()) through a host too.
+		hit.turn = _turn
 		if not snap_enabled:
 			hit.snap_off = true
 		_spot = kit.spot_for(held, hit, -e.basis.z, e.basis.y, _turn, grid_size())
@@ -498,6 +500,9 @@ func _update_prompt() -> void:
 	elif placing:
 		if not _spot.is_empty() and not _spot.valid:
 			prompt = _spot.reason
+		elif _spot.get("stack") is ItemInstance:
+			var key := "ITEM_KIT_PROMPT_STACK_SET_DOWN" if kit.places_loose(held, _spot) else "ITEM_KIT_PROMPT_STACK"
+			prompt = ItemKitText.text(key, {item = held, target = _spot.stack})
 		elif _spot.get("snap") != null:
 			prompt = ItemKitText.text("ITEM_KIT_PROMPT_MOUNT", {item = held})
 		elif kit.places_loose(held, _spot):

@@ -67,11 +67,22 @@ func mounted_items() -> Array[ItemInstance]:
 
 
 ## Placement host: snaps to the mount point nearest the line of sight
-## (ItemKit.mount_point_spot()).
+## (ItemKit.mount_point_spot()). A stackable item aimed at a stackable item
+## mounted here that takes it snaps on top of it instead
+## (ItemKit.stack_spot(): spare tyres on a spare tyre), unless that spot is
+## refused and a point takes the item.
 func snap_spot(item: ItemInstance, hit: Dictionary) -> Dictionary:
 	if not is_instance_valid(kit):
 		return {}
-	return kit.mount_point_spot(item, hit, mount_points(), self)
+	var stacked := kit.stack_spot(item, hit)
+	if stacked.get("host") != self:
+		stacked = {}
+	if stacked.get("valid", false):
+		return stacked
+	var pointed := kit.mount_point_spot(item, hit, mount_points(), self)
+	if pointed.get("valid", false) or stacked.is_empty():
+		return pointed
+	return stacked
 
 
 ## Placement host: a spot on the body away from the mount points is refused
@@ -83,7 +94,14 @@ func accepts_placement(_item: ItemInstance, _hit: Dictionary) -> String:
 ## Placement host: mounts the item at the spot's point (or, with
 ## free_placement, where the spot is on the body). False if the point
 ## isn't one of its own or won't take it.
+## A stack spot (`spot.stack`, from ItemKit.stack_spot()) on an item mounted
+## here attaches the item to it: it becomes a member of that mounted group
+## (drawn with it; taking the lower one off takes what's on it, as with
+## fixed stacks in the world).
 func place_item(item: ItemInstance, spot: Dictionary) -> bool:
+	var on: Variant = spot.get("stack")
+	if on is ItemInstance:
+		return _stack_on(item, on, spot)
 	var snap: Variant = spot.get("snap")
 	var point: ItemMountPoint = snap if snap is ItemMountPoint else null
 	if point == null and not (free_placement and spot.has("local_transform")):
@@ -124,6 +142,23 @@ func remove_item(item: ItemInstance) -> bool:
 		# Rebuilt without it once the kit has taken it (_sync()).
 		_free_nodes(_mounted[root])
 		_mounted[root].count = -1
+	return true
+
+
+# Attaches `item` to `on` (in a group mounted here) at the stack spot; the
+# group is drawn again by _sync() once item_placed fires.
+func _stack_on(item: ItemInstance, on: ItemInstance, spot: Dictionary) -> bool:
+	var root := ItemKit.root_of(on)
+	if item == null or root == ItemKit.root_of(item) or not _mounted.has(root) or root.host != self \
+			or root.state != ItemInstance.State.MOUNTED or not on.definition.takes_on_stack(item.definition):
+		return false
+	var nodes: Array = _mounted[root].nodes
+	var solid: Node3D = nodes[1] if nodes.size() > 1 and is_instance_valid(nodes[1]) else null
+	if solid == null or not solid.is_inside_tree():
+		return false
+	var space: ItemSpace = spot.get("space") if spot.get("space") != null else kit.root_space
+	var to_root := solid.global_transform.affine_inverse() * space.space_to_world() * (spot.transform as Transform3D)
+	kit.attach(item, on, to_root)
 	return true
 
 

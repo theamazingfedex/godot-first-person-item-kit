@@ -30,7 +30,10 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
 - **`ItemDefinition`** (Resource): `display_name`, `category`, `scene` *or* `generator`, `attach` (FLOOR/WALL/CEILING),
   `mass`, `room_only`, `unique_per_vehicle`, `spawnable`, `traits: Array[ItemTrait]`, `tags: Array[StringName]`,
   `also_on_walls`, `id_override`, `placement_state` (#32: `PlacementState` INHERIT (default)/LOOSE/FIXED; see Loose
-  placement below; default omitted from `.tres`, so old files load as INHERIT).
+  placement below; default omitted from `.tres`, so old files load as INHERIT), `stackable` (false), `stack_axis`
+  (`Vector3.UP`, item-local; `stack_direction()` normalizes, zero → UP), `stack_tags: Array[StringName]` (#34: what
+  may stack ON it; an entry matches the held def's `id` or one of its `tags`; **empty = nothing**; same-kind stacks
+  list their own id). `takes_on_stack(other)` = both stackable and a match. Defaults omitted from `.tres`.
   `tags`: flat, case-sensitive labels for other add-ons to match items by without depending on trait scripts
   (godot-modular-vehicles mount points read them duck-typed); `has_tag(tag)`, `has_any_tag(tags)` (false for an empty
   list); `ItemInstance.has_tag(tag)` delegates (false with no definition). Default empty, so old `.tres` load unchanged.
@@ -88,6 +91,26 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
     `fits()` counts it. IP's Traveler is still added (`loose_body_built`) and skips frozen bodies itself.
     Carrier prompt: `ITEM_KIT_PROMPT_SET_DOWN` when `kit.places_loose(held, _spot)` (after the invalid and snap
     cases). Host placement, snapping and the ghost are unchanged.
+  - Stacking (#34): `stack_spot(item, hit) -> Dictionary` ({} = no stack). Held root's def must be stackable; target
+    = `item_from_hit(hit)`, its transform from the collider (`_kit_member_transform`: the kit's own body → `body.transform
+    * chain_of`; else collider global (meta-tagged item's origin) mapped by `space_to_world()⁻¹`). **Climbs**
+    (`_kit_item_above`, ≤ `_STACK_MAX_CLIMB` 64): `intersect_point` 2 cm (`_STACK_PROBE`) past the top face's middle on
+    the item layer; a stackable item there (not the held group) becomes the target (a non-stackable one stops the climb
+    → the spot is BLOCKED by `fits()`). {} if the top target is in the held group, HELD, **pinned**, MOUNTED without
+    a host, doesn't `takes_on_stack(held def)`, or the result would be loose (no host and target LOOSE or
+    `placement_state_for(held)` LOOSE) with the axis not floor-like in `surface_frame(hit)` (y ≤ `_FLOOR_LIKE`).
+    Transform = `PlacementMath.stack_transform(lower_def, lower_t, upper_def, hit.turn)`: basis = lower basis ·
+    Basis(a, turn) · Quaternion(b→a); origin puts the upper's bottom-face middle (`stack_face(def, false)`) on the
+    lower's top-face middle (`stack_face(def, true)`; across the axis = middle of the corners' box). Spot keys:
+    `normal` = world axis, `parent` = target if its group is FIXED, `host` = group.host if MOUNTED (else null),
+    `snap` = `stack` = target, `local_transform` on a host; reason only BLOCKED (`fits`), **no rules** (callers run
+    them). `spot_for`: hit gets `turn` (merged when turn ≠ 0 and missing); snap_spot_for first, then
+    `_kit_world_stack` (snap switches off → {}; target root FIXED/LOOSE only; rules run; host must be null): valid →
+    returned; refused → returned only if the surface spot is refused too (after a refused host snap).
+    `places_loose()` is also true for `spot.stack` whose root is LOOSE (no host): loose targets always get a separate
+    loose body; FIXED target + FIXED placement → `attach`; FIXED target + LOOSE placement → own loose body (#32).
+    Loose stack spots never pin (axis floor-like). The carrier sets `hit.turn = _turn`; prompt (after invalid, before
+    snap/mount): `ITEM_KIT_PROMPT_STACK_SET_DOWN` if `places_loose` else `ITEM_KIT_PROMPT_STACK`, args `{item, target}`.
   - MOUNTED: `mount()` detaches/clears the group (frees body + visual), sets `MOUNTED` + `space` (members ATTACHED),
     keeps it in `items`, and makes the `ItemCarrier` holding it (found by walking up from the hand,
     `_kit_carrier_holding`) drop `held` and `set_placing(false)`. **The kit builds no nodes for MOUNTED** (the host
@@ -140,7 +163,11 @@ Physics, physics interpolation on. MIT (`LICENSE.md` at the repo root).
   - **`ItemMountHost`** (Node3D on the body): `_enter_tree` finds the kit (`ItemKit.of`), `add_placement_host(self)`,
     connects kit signals (picked_up/removed/mounted/placed/dropped → `_sync`); `_exit_tree` unregisters.
     `placement_body()` = `body` export or parent; `mount_points()` = ItemMountPoints under the host node;
-    `snap_spot` → `kit.mount_point_spot`; `accepts_placement` refuses (key `ITEM_KIT_REASON_USE_MOUNT_POINT`) unless
+    `snap_spot` → `kit.stack_spot` if valid and its `host == self` (a stackable item on a stackable item it holds),
+    else `kit.mount_point_spot` (a refused own stack spot only if the point spot isn't valid); `place_item` with
+    `spot.stack` (`_stack_on`): target's root must be in `_mounted` with host self and take the item → `kit.attach(item,
+    on, solid⁻¹ · world spot)` (MOUNTED root transform = identity in `attach`, so rel-to-root), `_sync` redraws on
+    `item_placed`. Non-stackable items: unchanged; `accepts_placement` refuses (key `ITEM_KIT_REASON_USE_MOUNT_POINT`) unless
     `free_placement`; `place_item` needs `spot.snap` = one of its points that takes the item (or free_placement),
     `kit.mount(item, spot.space, self)`, then builds under the point a visual + a StaticBody3D (item layer, mask 0,
     exception with the body, shapes tagged by `add_group_shapes`) and sets `occupant`. `mount_item(item, point,
@@ -412,7 +439,11 @@ tracker; families from names/GUIDs/vendor ids; glyphs), `loose_placement` (#32, 
 project-default LOOSE floor placement at the ghost's transform then E; wall/ceiling pinned 3 s incl. a thrown crate, E,
 dropped falls; LOOSE on a fixed shelf = own body; FIXED default/definition unchanged; on loose/pinned refused;
 `set_pinned`, kept by `move_to_space`/group rebuild, cleared by `drop`; host still takes a LOOSE item),
-`portal_bridge`, `demo`.
+`stack_check` (#34: carrier fixed column of 3 off-centre aim, climb from the bottom, R turn, ghost at spot; loose stack
+on a loose rack (tag match) settles 90 frames, E takes the top; LOOSE-placement on FIXED = own body; ItemMountHost
+mounted tyre stack (attach, climb, take_off top); RefCounted host returning `stack_spot()` turned by `hit.turn`;
+negatives: non-stackable held/target, id-list vs other id, empty tags, snap_off, pinned, loose on its side (fixed on
+its side still stacks), blocked, rule vetoes, mounted crate), `portal_bridge`, `demo`.
 
 ## Host integration pattern (gd-playground)
 
